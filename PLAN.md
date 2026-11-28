@@ -1032,18 +1032,20 @@ If host PHP is available, `./vendor/bin/sail up`, `sail test` and friends are eq
 
 ## 17. Production deployment (Railway)
 
-The repository ships a production image (`Dockerfile`) and `railway.json`. The image runs nginx, php-fpm, the queue worker and the scheduler in one container, so a single Railway service covers the whole app and keeps usage-based billing low.
+The repository ships a production image (`Dockerfile`). The image runs nginx, php-fpm, the queue worker and the scheduler in one container, so a single Railway service covers the whole app and keeps usage-based billing low. Railway auto-detects the root `Dockerfile`; the service's health check path is `/up`.
 
 ### Steps
 
 1. Push the repository to GitHub (done: `vdugeri/pixelforge`).
-2. Railway → **New Project → Deploy from GitHub repo** → select the repo (Railway's GitHub app needs access to it). `railway.json` selects the root `Dockerfile` and the `/up` health check.
+2. Railway → **New Project → Deploy from GitHub repo** → select the repo (Railway's GitHub app needs access to it). Railway detects the root `Dockerfile`; set **Settings → Health Check Path** to `/up`.
 3. Add **New → Database → PostgreSQL**.
 4. Set the web service variables (below), including `DB_URL=${{Postgres.DATABASE_URL}}`.
 5. **Settings → Networking → Generate Domain**.
 6. On boot the container waits for Postgres, runs `php artisan migrate --force --seed` (idempotent) and starts supervisord.
 7. Register `https://<domain>/webhooks/pixelforge` in Pixelforge for the **production key** and store that key's signing secret as `PIXELFORGE_WEBHOOK_SECRET`.
 8. Run the end-to-end smoke test (below).
+
+This deployment was created with the CLI (`railway init`, `railway add --database postgres`, `railway variable set …`, `railway up`). Connect the GitHub repo in the service settings to switch to push-to-deploy.
 
 ### How the image works
 

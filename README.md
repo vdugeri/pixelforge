@@ -224,12 +224,13 @@ hourly. Provider usage is billed on the UTC completion day, so local costs are g
 
 ## Deployment
 
-A production image (`Dockerfile`) and `railway.json` are included. The image runs nginx,
-php-fpm, the queue worker and the scheduler in one container, so a single Railway service
-is enough.
+A production image (`Dockerfile`) is included. The image runs nginx, php-fpm, the queue
+worker and the scheduler in one container, so a single Railway service is enough. Railway
+detects the root `Dockerfile`; set the health check path to `/up` in the service settings.
 
 1. In Railway, create a project from `vdugeri/pixelforge` (the Railway GitHub app needs
-   access to the private repo). Railway builds the root `Dockerfile`.
+   access to the private repo). Railway builds the root `Dockerfile`; set the health check
+   path to `/up`.
 2. Add **New → Database → PostgreSQL**.
 3. On the web service, set the variables listed in `PLAN.md` §17 — notably
    `APP_KEY=${{secret(32)}}` and `DB_URL=${{Postgres.DATABASE_URL}}`.
@@ -237,6 +238,9 @@ is enough.
 5. Deploy; on boot the container runs `migrate --force --seed` (idempotent).
 6. Register `https://<domain>/webhooks/pixelforge` for the production key.
 7. Run the smoke checklist in `PLAN.md` §17.
+
+The live service was deployed with the Railway CLI (`railway up`). Connect the GitHub repo in
+the service settings to enable push-to-deploy.
 
 Railway bills by usage, so the trial credit lasts longer if the service idles or if you
 enable **Serverless** (sleep on inactivity). While it sleeps the worker and scheduler sleep
