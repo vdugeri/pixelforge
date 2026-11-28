@@ -1037,7 +1037,7 @@ The repository ships a production image (`Dockerfile`) and a Render Blueprint (`
 ### Steps
 
 1. Push the repository to GitHub (done: `vdugeri/pixelforge`).
-2. Render Dashboard → **New → Blueprint** → connect the repo. Render reads `render.yaml`, creates `pixelforge` (web) and `pixelforge-db` (Postgres), and prompts only for the Pixelforge key and webhook secret.
+2. Render Dashboard → **New → Blueprint** → connect the repo. Render reads `render.yaml`, creates `pixelforge-vdugeri` (web) and `pixelforge-db` (Postgres), and prompts only for the Pixelforge key and webhook secret.
 3. The container's start script waits for Postgres, runs `php artisan migrate --force --seed` (idempotent) and then starts supervisord.
 4. Register `https://<service>.onrender.com/webhooks/pixelforge` in Pixelforge for the **production key** and store that key's signing secret as `PIXELFORGE_WEBHOOK_SECRET`.
 5. Run the end-to-end smoke test (below).

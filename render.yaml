@@ -15,7 +15,7 @@ databases:
 
 services:
   - type: web
-    name: pixelforge
+    name: pixelforge-vdugeri
     runtime: docker
     plan: free
     region: oregon

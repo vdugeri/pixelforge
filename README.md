@@ -229,7 +229,7 @@ image runs nginx, php-fpm, the queue worker and the scheduler in one container, 
 hosts whose free plan has no background workers.
 
 1. In the Render Dashboard choose **New → Blueprint** and connect `vdugeri/pixelforge`.
-2. Render creates the `pixelforge` web service and `pixelforge-db` Postgres database. It
+2. Render creates the `pixelforge-vdugeri` web service and `pixelforge-db` Postgres database. It
    prompts only for `PIXELFORGE_API_KEY` and `PIXELFORGE_WEBHOOK_SECRET`; `APP_KEY` is
    generated and `DB_URL` comes from the database.
 3. On boot the container runs `migrate --force --seed` (idempotent) before serving.
