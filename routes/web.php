@@ -2,7 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::redirect('/', '/generations')->name('home');
+Route::redirect('/', '/studio')->name('home');
 
 require __DIR__.'/domains/auth.php';
 require __DIR__.'/domains/generations.php';

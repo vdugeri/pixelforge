@@ -1,27 +1,22 @@
-<script setup lang="ts">
-</script>
+<script setup lang="ts"></script>
 
 <template>
-    <div
-        class="flex min-h-full flex-col items-center justify-center px-4 py-12"
-    >
+    <div class="flex min-h-full flex-col items-center justify-center px-4 py-12">
         <div class="mb-8 text-center">
             <div
-                class="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-lg font-black text-white shadow-lg shadow-indigo-200"
+                class="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg bg-white text-base font-black text-zinc-900"
             >
                 P
             </div>
-            <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 class="text-xl font-semibold tracking-tight text-white">
                 Prompt Edit
             </h1>
-            <p class="mt-1 text-sm text-slate-500">
+            <p class="mt-1 text-sm text-zinc-400">
                 Generate images with Pixelforge
             </p>
         </div>
 
-        <div
-            class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
-        >
+        <div class="surface w-full max-w-md p-6 sm:p-8">
             <slot />
         </div>
     </div>

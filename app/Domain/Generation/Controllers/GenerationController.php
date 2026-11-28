@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Generation\Controllers;
 
 use App\Domain\Billing\Exceptions\InsufficientCreditException;
-use App\Domain\Billing\Services\BillingService;
 use App\Domain\Generation\Data\GenerationInput;
 use App\Domain\Generation\Requests\StoreGenerationRequest;
-use App\Domain\Generation\Resources\GenerationResource;
 use App\Domain\Generation\Services\GenerationImageService;
 use App\Domain\Generation\Services\GenerationService;
 use App\Domain\Pixelforge\Exceptions\PricingUnavailableException;
@@ -17,51 +15,13 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Inertia\Response;
 
 final class GenerationController
 {
     public function __construct(
         private readonly GenerationService $generations,
-        private readonly BillingService $billing,
         private readonly GenerationImageService $images,
     ) {}
-
-    public function index(Request $request): Response
-    {
-        $user = $request->user();
-        $paginator = $this->generations->listForUser($user->getKey());
-
-        return Inertia::render('Generations/Index', [
-            'generations' => GenerationResource::collection($paginator),
-            'hasActiveGenerations' => $this->generations->hasActiveForUser($user->getKey()),
-            'balance' => [
-                'balance_nano_usd' => $this->billing->balance($user)->value,
-                'available_nano_usd' => $this->billing->available($user)->value,
-            ],
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        $user = $request->user();
-
-        return Inertia::render('Generations/Create', [
-            'options' => [
-                'sizes' => config('generation.sizes'),
-                'qualities' => config('generation.qualities'),
-                'default_size' => config('generation.default_size'),
-                'default_quality' => config('generation.default_quality'),
-                'prompt_max_length' => (int) config('generation.prompt_max_length'),
-                'max_reference_images' => (int) config('generation.max_reference_images'),
-                'markup_percent' => (int) config('pixelforge.markup_percent'),
-            ],
-            'balance' => [
-                'balance_nano_usd' => $this->billing->balance($user)->value,
-                'available_nano_usd' => $this->billing->available($user)->value,
-            ],
-        ]);
-    }
 
     public function download(Request $request, int $generation): HttpResponse|RedirectResponse
     {
@@ -74,7 +34,7 @@ final class GenerationController
         if ($this->images->isExpired($record)) {
             Inertia::flash('error', 'This image has expired and can no longer be downloaded.');
 
-            return redirect()->route('generations.index');
+            return redirect()->route('studio.index');
         }
 
         $image = $this->images->fetch($record);
@@ -82,7 +42,7 @@ final class GenerationController
         if ($image === null) {
             Inertia::flash('error', 'We could not fetch this image from Pixelforge. It may have expired.');
 
-            return redirect()->route('generations.index');
+            return redirect()->route('studio.index');
         }
 
         return response($image['body'], 200, [
@@ -110,6 +70,6 @@ final class GenerationController
 
         Inertia::flash('success', 'Generation queued. We will update its status as soon as Pixelforge responds.');
 
-        return redirect()->route($request->boolean('studio') ? 'studio.index' : 'generations.index');
+        return redirect()->route('studio.index');
     }
 }

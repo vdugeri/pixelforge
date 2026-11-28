@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Head, Link, useForm, usePoll } from '@inertiajs/vue3';
 import AppLayout from '@/layouts/AppLayout.vue';
 import Composer, { type ComposerForm } from '@/components/studio/Composer.vue';
 import DetailDrawer from '@/components/studio/DetailDrawer.vue';
 import GenerationTile from '@/components/studio/GenerationTile.vue';
 import { useEstimate } from '@/composables/useEstimate';
+import { formatUsdRange } from '@/lib/money';
 import type {
     Balance,
     Generation,
@@ -35,9 +36,32 @@ const estimateErrors = computed(
 );
 
 const composer = ref<InstanceType<typeof Composer> | null>(null);
-const composerEl = ref<HTMLElement | null>(null);
 const galleryEl = ref<HTMLElement | null>(null);
-const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches;
+// Below lg the composer is a bottom sheet over a single-column gallery.
+const desktopQuery = '(min-width: 1024px)';
+const desktop = ref(true);
+const sheetOpen = ref(false);
+let mediaList: MediaQueryList | undefined;
+
+function onMediaChange(event: MediaQueryListEvent): void {
+    desktop.value = event.matches;
+
+    if (event.matches) {
+        sheetOpen.value = false;
+    }
+}
+
+async function openSheet(): Promise<void> {
+    sheetOpen.value = true;
+    await nextTick();
+    composer.value?.focus();
+}
+
+function onSheetKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && sheetOpen.value && !selectedId.value) {
+        sheetOpen.value = false;
+    }
+}
 
 // Live updates while anything is in flight.
 const { start, stop } = usePoll(
@@ -59,6 +83,11 @@ let clock: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
     clock = setInterval(() => (now.value = Date.now()), 1000);
     document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('keydown', onSheetKey);
+
+    mediaList = window.matchMedia(desktopQuery);
+    desktop.value = mediaList.matches;
+    mediaList.addEventListener('change', onMediaChange);
 });
 
 onBeforeUnmount(() => {
@@ -67,6 +96,8 @@ onBeforeUnmount(() => {
     }
 
     document.removeEventListener('visibilitychange', onVisibility);
+    document.removeEventListener('keydown', onSheetKey);
+    mediaList?.removeEventListener('change', onMediaChange);
     restoreTitle();
 });
 
@@ -112,27 +143,42 @@ function reuse(generation: Generation): void {
     form.quality = generation.quality;
     form.reference_image_urls = [...generation.reference_image_urls];
     selectedId.value = null;
-    composer.value?.focus();
 
-    if (!isDesktop()) {
-        composerEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (desktop.value) {
+        composer.value?.focus();
+    } else {
+        void openSheet();
     }
 }
 
 function usePrompt(text: string): void {
     form.prompt = text;
-    composer.value?.focus();
+
+    if (desktop.value) {
+        composer.value?.focus();
+    } else {
+        void openSheet();
+    }
 }
 
 function submit(): void {
-    // On small screens the gallery sits below the composer; bring the new
-    // tile into view so submitting visibly does something.
-    if (!isDesktop()) {
+    // On small screens close the sheet and show the gallery so submitting
+    // visibly does something: the new tile appears right at the top.
+    if (!desktop.value) {
+        sheetOpen.value = false;
         galleryEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     form.post('/generations', { preserveScroll: true });
 }
+
+const draftPrice = computed(() => {
+    const range = estimate.value?.range;
+
+    return form.prompt.trim() !== '' && range
+        ? formatUsdRange(range.min_user_cost_nano_usd, range.max_user_cost_nano_usd)
+        : null;
+});
 
 const suggestions = [
     'A lighthouse on a cliff at dawn, oil painting',
@@ -190,14 +236,36 @@ function onVisibility(): void {
     <Head title="Studio" />
 
     <AppLayout wide>
-        <div
-            class="rounded-3xl bg-zinc-950 p-4 text-zinc-100 ring-1 ring-black/10 sm:p-6"
-        >
+        <div class="pb-24 text-zinc-100 lg:pb-0">
             <div class="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
+                <!-- Mobile: dim the gallery while the sheet is open. -->
                 <div
-                    ref="composerEl"
-                    class="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto lg:pr-1"
+                    v-if="sheetOpen && !desktop"
+                    class="fixed inset-0 z-30 bg-black/60"
+                    aria-hidden="true"
+                    @click="sheetOpen = false"
+                />
+
+                <div
+                    id="composer-panel"
+                    class="fixed inset-x-0 bottom-0 z-40 max-h-[88vh] overflow-y-auto rounded-t-3xl border-t border-white/10 bg-zinc-900 p-5 pb-8 shadow-2xl transition-transform duration-200 motion-reduce:transition-none lg:surface lg:static lg:z-auto lg:max-h-[calc(100vh-3rem)] lg:translate-y-0 lg:self-start lg:overflow-y-auto lg:rounded-2xl lg:border lg:pb-5 lg:shadow-none lg:sticky lg:top-6"
+                    :class="sheetOpen ? 'translate-y-0' : 'translate-y-full'"
+                    :inert="!desktop && !sheetOpen"
+                    :role="desktop ? undefined : 'dialog'"
+                    :aria-modal="desktop ? undefined : 'true'"
+                    aria-label="New image"
                 >
+                    <div class="mb-4 flex items-center justify-between lg:hidden">
+                        <span class="eyebrow">New image</span>
+                        <button
+                            type="button"
+                            class="rounded-lg px-2.5 py-1.5 text-sm text-zinc-300 hover:bg-white/10 hover:text-white"
+                            aria-label="Close composer"
+                            @click="sheetOpen = false"
+                        >
+                            ✕
+                        </button>
+                    </div>
                     <Composer
                         ref="composer"
                         :form="composerForm"
@@ -209,6 +277,31 @@ function onVisibility(): void {
                         :estimate-errors="estimateErrors"
                         @submit="submit"
                     />
+                </div>
+
+                <!-- Mobile: always-visible entry point to the composer. -->
+                <div
+                    v-if="!sheetOpen"
+                    class="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t border-white/10 bg-zinc-950/90 p-3 backdrop-blur lg:hidden"
+                >
+                    <p class="min-w-0 flex-1 truncate text-xs text-zinc-400">
+                        <template v-if="form.prompt.trim()">
+                            Draft:
+                            <span class="font-semibold text-zinc-200">
+                                {{ draftPrice ?? 'pricing…' }}
+                            </span>
+                        </template>
+                        <template v-else>Describe an image to see its price.</template>
+                    </p>
+                    <button
+                        type="button"
+                        class="btn btn-primary shrink-0"
+                        aria-controls="composer-panel"
+                        :aria-expanded="sheetOpen"
+                        @click="openSheet"
+                    >
+                        {{ form.prompt.trim() ? 'Edit' : 'Create image' }}
+                    </button>
                 </div>
 
                 <section

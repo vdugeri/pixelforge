@@ -353,7 +353,12 @@ const inputClasses =
             </Link>
         </div>
 
-        <div class="space-y-3 border-t border-white/10 pt-5" aria-live="polite">
+        <!-- On mobile this footer is pinned to the bottom of the sheet so the price and
+             the Generate button are always reachable without scrolling the form. -->
+        <div
+            class="sticky bottom-0 z-10 -mx-5 -mb-8 space-y-3 border-t border-white/10 bg-zinc-900 px-5 pb-6 pt-4 lg:static lg:mx-0 lg:mb-0 lg:bg-transparent lg:p-0 lg:pt-5"
+            aria-live="polite"
+        >
             <div class="flex items-end justify-between gap-3">
                 <div>
                     <p class="text-xs text-zinc-500">Estimated price</p>
@@ -378,7 +383,7 @@ const inputClasses =
             </div>
 
             <div
-                class="h-1 overflow-hidden rounded-full bg-zinc-800"
+                class="h-1 overflow-hidden rounded-full bg-zinc-800 max-lg:hidden"
                 aria-hidden="true"
             >
                 <div
@@ -389,7 +394,7 @@ const inputClasses =
             </div>
 
             <p v-if="estimateError" class="text-sm text-rose-400">{{ estimateError }}</p>
-            <p v-else class="text-xs text-zinc-500">
+            <p v-else class="text-xs text-zinc-500 max-lg:hidden">
                 You pay the actual cost only if it succeeds. Failed generations are free.
             </p>
 

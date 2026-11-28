@@ -31,7 +31,7 @@ final class AuthController
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('generations.index'));
+        return redirect()->intended(route('studio.index'));
     }
 
     public function showRegister(): Response
@@ -47,7 +47,7 @@ final class AuthController
 
         Inertia::flash('success', 'Welcome! Your demo credit is ready.');
 
-        return redirect()->route('generations.index');
+        return redirect()->route('studio.index');
     }
 
     public function logout(Request $request): RedirectResponse
