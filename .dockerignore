@@ -11,4 +11,5 @@ storage/framework/sessions/*
 storage/framework/views/*
 public/build
 public/hot
+bootstrap/cache/*.php
 database/database.sqlite

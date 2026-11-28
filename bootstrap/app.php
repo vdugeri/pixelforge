@@ -19,6 +19,11 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // The app is only reachable through a platform proxy (Render, Laravel
+        // Cloud, etc.), so trust its X-Forwarded-* headers for URL and cookie
+        // scheme detection.
+        $middleware->trustProxies(at: '*');
+
         $middleware->append(AssignRequestContext::class);
 
         $middleware->web(append: [
