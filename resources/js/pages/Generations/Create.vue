@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Head, Link, useForm, useHttp } from '@inertiajs/vue3';
 import AppLayout from '@/layouts/AppLayout.vue';
 import MoneyAmount from '@/components/MoneyAmount.vue';
@@ -58,6 +58,9 @@ const serverError = computed(() => {
 
     return errors.throttle ?? errors.credits ?? errors.reference_image_urls;
 });
+const creditsRejected = computed(
+    () => !!(form.errors as Record<string, string | undefined>).credits,
+);
 const estimatedUserCost = computed(
     () => estimate.value?.data.estimated_user_cost_nano_usd ?? null,
 );
@@ -72,6 +75,90 @@ const canSubmit = computed(
         estimate.value !== null &&
         !estimating.value &&
         !insufficient.value,
+);
+
+/**
+ * Why the Generate button is disabled, in plain words. Null when it is enabled
+ * (or while submitting, where the button label already says so).
+ */
+const submitBlocker = computed<string | null>(() => {
+    if (form.processing) {
+        return null;
+    }
+
+    if (form.prompt.trim() === '') {
+        return 'Enter a prompt to continue.';
+    }
+
+    if (estimating.value) {
+        return 'Calculating the price…';
+    }
+
+    if (estimateError.value) {
+        return 'Fix the problem in the price estimate to continue.';
+    }
+
+    if (estimate.value === null) {
+        return 'Waiting for the price estimate…';
+    }
+
+    if (insufficient.value) {
+        return 'This may cost more than your available credit.';
+    }
+
+    return null;
+});
+
+// The server validates the list after dropping blank rows, so its error keys
+// (reference_image_urls.N) index the filtered list, not the visible rows.
+function referenceError(index: number): string | undefined {
+    const value = form.reference_image_urls[index]?.trim() ?? '';
+
+    if (value === '') {
+        return undefined;
+    }
+
+    const position = form.reference_image_urls
+        .slice(0, index)
+        .filter((url) => url.trim() !== '').length;
+    const key = `reference_image_urls.${position}`;
+
+    return (
+        (form.errors as Record<string, string | undefined>)[key] ??
+        (estimateHttp.errors as Record<string, string | undefined>)[key]
+    );
+}
+
+// Thumbnail previews wait for typing to settle so we do not request an image on
+// every keystroke. A failed preview is only a hint: the provider fetches the
+// URL itself, and some hosts block browsers but not servers (or the reverse).
+const settledUrls = ref<string[]>([]);
+const previewFailed = reactive<Record<string, boolean>>({});
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+function previewUrl(index: number): string | null {
+    const current = form.reference_image_urls[index]?.trim() ?? '';
+
+    return /^https?:\/\/\S+$/i.test(current) &&
+        settledUrls.value[index] === current
+        ? current
+        : null;
+}
+
+watch(
+    () => form.reference_image_urls.map((url) => url.trim()).join('|'),
+    () => {
+        if (previewTimer) {
+            clearTimeout(previewTimer);
+        }
+
+        previewTimer = setTimeout(() => {
+            settledUrls.value = form.reference_image_urls.map((url) =>
+                url.trim(),
+            );
+        }, 600);
+    },
+    { immediate: true },
 );
 
 const qualityCopy: Record<string, string> = {
@@ -174,6 +261,10 @@ watch(
 onBeforeUnmount(() => {
     if (debounce) {
         clearTimeout(debounce);
+    }
+
+    if (previewTimer) {
+        clearTimeout(previewTimer);
     }
 });
 
@@ -339,22 +430,59 @@ function submit(): void {
                         <div
                             v-for="(_, index) in form.reference_image_urls"
                             :key="index"
-                            class="flex gap-2"
                         >
-                            <input
-                                v-model="form.reference_image_urls[index]"
-                                type="url"
-                                placeholder="https://example.com/style.png"
-                                class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-xs outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                            />
-                            <button
-                                type="button"
-                                class="rounded-lg px-2 text-sm font-medium text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                aria-label="Remove reference image"
-                                @click="removeReference(index)"
+                            <div class="flex items-center gap-2">
+                                <img
+                                    v-if="
+                                        previewUrl(index) &&
+                                        !previewFailed[previewUrl(index)!]
+                                    "
+                                    :src="previewUrl(index)!"
+                                    alt=""
+                                    referrerpolicy="no-referrer"
+                                    loading="lazy"
+                                    class="h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover"
+                                    @error="previewFailed[previewUrl(index)!] = true"
+                                />
+                                <input
+                                    v-model="form.reference_image_urls[index]"
+                                    type="url"
+                                    placeholder="https://example.com/style.png"
+                                    :aria-label="`Reference image URL ${index + 1}`"
+                                    :aria-invalid="!!referenceError(index)"
+                                    class="min-w-0 flex-1 rounded-lg border bg-white px-3 py-2 text-sm shadow-xs outline-none placeholder:text-slate-400 focus:ring-2"
+                                    :class="
+                                        referenceError(index)
+                                            ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-100'
+                                            : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-100'
+                                    "
+                                />
+                                <button
+                                    type="button"
+                                    class="rounded-lg px-2 text-sm font-medium text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    aria-label="Remove reference image"
+                                    @click="removeReference(index)"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                            <p
+                                v-if="referenceError(index)"
+                                class="mt-1 text-sm text-rose-600"
                             >
-                                ✕
-                            </button>
+                                {{ referenceError(index) }}
+                            </p>
+                            <p
+                                v-else-if="
+                                    previewUrl(index) &&
+                                    previewFailed[previewUrl(index)!]
+                                "
+                                class="mt-1 text-xs text-amber-700"
+                            >
+                                We couldn't load a preview. Pixelforge must be
+                                able to fetch this URL publicly, so check it
+                                opens without signing in.
+                            </p>
                         </div>
                     </div>
                     <p
@@ -371,7 +499,7 @@ function submit(): void {
                 >
                     {{ serverError }}
                     <Link
-                        v-if="insufficient"
+                        v-if="insufficient || creditsRejected"
                         href="/credits"
                         class="ml-1 font-semibold underline"
                     >
@@ -382,7 +510,21 @@ function submit(): void {
                 <div
                     class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5"
                 >
-                    <p class="text-xs text-slate-500">
+                    <p
+                        v-if="submitBlocker"
+                        class="text-xs font-medium text-amber-700"
+                        role="status"
+                    >
+                        {{ submitBlocker }}
+                        <Link
+                            v-if="insufficient"
+                            href="/credits"
+                            class="font-semibold underline"
+                        >
+                            Buy credits
+                        </Link>
+                    </p>
+                    <p v-else class="text-xs text-slate-500">
                         Charged only if generation succeeds. Failed generations
                         are free.
                     </p>

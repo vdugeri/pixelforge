@@ -6,6 +6,8 @@ export interface User {
     email: string;
     is_admin: boolean;
     credit_balance_nano_usd: number;
+    /** Balance minus credit reserved for queued generations. */
+    available_credit_nano_usd: number;
 }
 
 export interface FlashData {

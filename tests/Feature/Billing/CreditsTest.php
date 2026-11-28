@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Domain\Billing\Enums\CreditHoldStatus;
+use App\Domain\Billing\Models\CreditHold;
+use App\Domain\Generation\Models\Generation;
 use App\Domain\Identity\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -52,5 +56,35 @@ class CreditsTest extends TestCase
             ->assertSessionHasErrors('amount_nano_usd');
 
         $this->assertSame(0, $user->fresh()->credit_balance_nano_usd);
+    }
+
+    #[Test]
+    public function the_shared_header_credit_is_available_credit_not_raw_balance(): void
+    {
+        $user = User::factory()->create(['credit_balance_nano_usd' => 5_000_000_000]);
+        $generation = Generation::query()->create([
+            'reference' => (string) Str::ulid(),
+            'user_id' => $user->id,
+            'prompt' => 'p',
+            'size' => '1024x1024',
+            'quality' => 'low',
+            'reference_image_urls' => [],
+            'status' => 'queued',
+            'estimated_provider_cost_nano_usd' => 100,
+            'estimated_user_cost_nano_usd' => 1_200_000_000,
+        ]);
+
+        CreditHold::query()->create([
+            'user_id' => $user->id,
+            'generation_id' => $generation->id,
+            'amount_nano_usd' => 1_200_000_000,
+            'status' => CreditHoldStatus::Active,
+        ]);
+
+        $this->actingAs($user)
+            ->get('/credits')
+            ->assertInertia(fn ($page) => $page
+                ->where('auth.user.credit_balance_nano_usd', 5_000_000_000)
+                ->where('auth.user.available_credit_nano_usd', 3_800_000_000));
     }
 }

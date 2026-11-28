@@ -244,4 +244,19 @@ class GenerationTest extends TestCase
                 ->where('generations.data', [])
                 ->where('hasActiveGenerations', false));
     }
+
+    #[Test]
+    public function a_bad_reference_url_gets_a_readable_message_on_its_own_field(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post('/generations', [
+            'prompt' => 'A lighthouse',
+            'size' => '1024x1024',
+            'quality' => 'low',
+            'reference_image_urls' => ['https://example.com/ok.png', 'not a url'],
+        ])->assertSessionHasErrors([
+            'reference_image_urls.1' => 'Enter a valid http(s) image URL.',
+        ]);
+    }
 }
