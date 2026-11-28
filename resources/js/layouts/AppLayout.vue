@@ -7,7 +7,7 @@ import { formatNanoUsd } from '@/lib/money';
 const page = usePage();
 const user = computed(() => page.props.auth.user);
 const balance = computed(() =>
-    formatNanoUsd(user.value?.credit_balance_nano_usd ?? 0),
+    formatNanoUsd(user.value?.available_credit_nano_usd ?? 0),
 );
 const mobileOpen = ref(false);
 
@@ -70,8 +70,9 @@ const isActive = (href: string): boolean =>
                 <div class="flex items-center gap-3">
                     <Link
                         href="/credits"
-                        class="hidden rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-xs hover:border-indigo-200 hover:text-indigo-700 sm:inline-flex"
+                        class="inline-flex rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-xs hover:border-indigo-200 hover:text-indigo-700"
                         :title="`Available credit: ${balance}`"
+                        :aria-label="`Available credit ${balance}`"
                     >
                         {{ balance }}
                     </Link>

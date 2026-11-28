@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Head, Link, usePoll } from '@inertiajs/vue3';
 import AppLayout from '@/layouts/AppLayout.vue';
 import MoneyAmount from '@/components/MoneyAmount.vue';
@@ -9,7 +9,12 @@ import {
     formatNanoUsd,
     formatTokens,
 } from '@/lib/money';
-import type { Balance, GenerationPaginator } from '@/types/domain';
+import { timeRemaining } from '@/lib/time';
+import type {
+    Balance,
+    Generation,
+    GenerationPaginator,
+} from '@/types/domain';
 
 const props = defineProps<{
     generations: GenerationPaginator;
@@ -18,6 +23,35 @@ const props = defineProps<{
 }>();
 
 const failedImages = ref<Record<number, boolean>>({});
+
+// Ticks so expiry countdowns stay current without a server round trip.
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval> | undefined;
+
+onMounted(() => {
+    clock = setInterval(() => {
+        now.value = Date.now();
+    }, 30_000);
+});
+
+onBeforeUnmount(() => {
+    if (clock) {
+        clearInterval(clock);
+    }
+});
+
+function remaining(generation: Generation) {
+    return timeRemaining(generation.image_url_expires_at, now.value);
+}
+
+function showImage(generation: Generation): boolean {
+    return (
+        generation.status === 'succeeded' &&
+        !!generation.image_url &&
+        !failedImages.value[generation.id] &&
+        !remaining(generation)?.expired
+    );
+}
 
 const { start, stop } = usePoll(
     3000,
@@ -124,18 +158,22 @@ function tokenSummary(tokens: {
                 class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
             >
                 <div class="relative aspect-[4/3] bg-slate-100">
-                    <img
-                        v-if="
-                            generation.status === 'succeeded' &&
-                            generation.image_url &&
-                            !failedImages[generation.id]
-                        "
-                        :src="generation.image_url"
-                        :alt="generation.prompt"
-                        class="h-full w-full object-cover"
-                        loading="lazy"
-                        @error="markImageFailed(generation.id)"
-                    />
+                    <a
+                        v-if="showImage(generation)"
+                        :href="generation.image_url!"
+                        target="_blank"
+                        rel="noopener"
+                        class="block h-full w-full"
+                        title="Open full size"
+                    >
+                        <img
+                            :src="generation.image_url!"
+                            :alt="generation.prompt"
+                            class="h-full w-full object-contain"
+                            loading="lazy"
+                            @error="markImageFailed(generation.id)"
+                        />
+                    </a>
                     <div
                         v-else
                         class="flex h-full flex-col items-center justify-center gap-2 px-6 text-center"
@@ -143,11 +181,15 @@ function tokenSummary(tokens: {
                         <template v-if="generation.status === 'succeeded'">
                             <span class="text-2xl">🖼️</span>
                             <p class="text-sm font-medium text-slate-600">
-                                Image URL expired or could not load
+                                {{
+                                    remaining(generation)?.expired
+                                        ? 'This image has expired'
+                                        : 'The image could not load'
+                                }}
                             </p>
                             <p class="text-xs text-slate-400">
-                                Pixelforge image URLs expire 24 hours after
-                                completion.
+                                Pixelforge image links expire 24 hours after
+                                completion. Download images you want to keep.
                             </p>
                         </template>
                         <template v-else-if="generation.status === 'failed'">
@@ -265,16 +307,56 @@ function tokenSummary(tokens: {
                         {{ generation.failure_message }}
                     </div>
 
-                    <p
+                    <div
                         v-if="
                             generation.status === 'succeeded' &&
-                            generation.image_url_expires_at
+                            generation.image_url
                         "
-                        class="text-xs text-slate-400"
+                        class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"
                     >
-                        Image expires
-                        {{ formatDateTime(generation.image_url_expires_at) }}
-                    </p>
+                        <p
+                            v-if="remaining(generation)"
+                            class="text-xs"
+                            :class="
+                                remaining(generation)!.expired
+                                    ? 'text-slate-400'
+                                    : remaining(generation)!.urgent
+                                      ? 'font-medium text-amber-700'
+                                      : 'text-slate-400'
+                            "
+                        >
+                            <template v-if="remaining(generation)!.expired">
+                                Image expired
+                            </template>
+                            <template v-else>
+                                Image link expires in
+                                {{ remaining(generation)!.label }}
+                                <span v-if="remaining(generation)!.urgent">
+                                    · save it soon
+                                </span>
+                            </template>
+                        </p>
+
+                        <div
+                            v-if="!remaining(generation)?.expired"
+                            class="ml-auto flex items-center gap-2"
+                        >
+                            <a
+                                :href="generation.image_url"
+                                target="_blank"
+                                rel="noopener"
+                                class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Open
+                            </a>
+                            <a
+                                :href="`/generations/${generation.id}/download`"
+                                class="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+                            >
+                                Download
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </article>
         </div>

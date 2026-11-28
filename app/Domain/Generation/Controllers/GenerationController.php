@@ -9,10 +9,12 @@ use App\Domain\Billing\Services\BillingService;
 use App\Domain\Generation\Data\GenerationInput;
 use App\Domain\Generation\Requests\StoreGenerationRequest;
 use App\Domain\Generation\Resources\GenerationResource;
+use App\Domain\Generation\Services\GenerationImageService;
 use App\Domain\Generation\Services\GenerationService;
 use App\Domain\Pixelforge\Exceptions\PricingUnavailableException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -22,6 +24,7 @@ final class GenerationController
     public function __construct(
         private readonly GenerationService $generations,
         private readonly BillingService $billing,
+        private readonly GenerationImageService $images,
     ) {}
 
     public function index(Request $request): Response
@@ -57,6 +60,35 @@ final class GenerationController
                 'balance_nano_usd' => $this->billing->balance($user)->value,
                 'available_nano_usd' => $this->billing->available($user)->value,
             ],
+        ]);
+    }
+
+    public function download(Request $request, int $generation): HttpResponse|RedirectResponse
+    {
+        $record = $this->generations->findForUser($request->user()->getKey(), $generation);
+
+        if ($record === null || ! $this->images->isDownloadable($record)) {
+            abort(404);
+        }
+
+        if ($this->images->isExpired($record)) {
+            Inertia::flash('error', 'This image has expired and can no longer be downloaded.');
+
+            return redirect()->route('generations.index');
+        }
+
+        $image = $this->images->fetch($record);
+
+        if ($image === null) {
+            Inertia::flash('error', 'We could not fetch this image from Pixelforge. It may have expired.');
+
+            return redirect()->route('generations.index');
+        }
+
+        return response($image['body'], 200, [
+            'Content-Type' => $image['mime'],
+            'Content-Disposition' => 'attachment; filename="'.$image['filename'].'"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 
