@@ -224,24 +224,24 @@ hourly. Provider usage is billed on the UTC completion day, so local costs are g
 
 ## Deployment
 
-A production image (`Dockerfile`) and a Render Blueprint (`render.yaml`) are included. The
-image runs nginx, php-fpm, the queue worker and the scheduler in one container, so it fits
-hosts whose free plan has no background workers.
+A production image (`Dockerfile`) and `railway.json` are included. The image runs nginx,
+php-fpm, the queue worker and the scheduler in one container, so a single Railway service
+is enough.
 
-1. In the Render Dashboard choose **New → Blueprint** and connect `vdugeri/pixelforge`.
-2. Render creates the `pixelforge-vdugeri` web service and `pixelforge-db` Postgres database. It
-   prompts only for `PIXELFORGE_API_KEY` and `PIXELFORGE_WEBHOOK_SECRET`; `APP_KEY` is
-   generated and `DB_URL` comes from the database.
-3. On boot the container runs `migrate --force --seed` (idempotent) before serving.
-4. Register `https://<service>.onrender.com/webhooks/pixelforge` for the production key.
-5. Run the smoke checklist in `PLAN.md` §17.
+1. In Railway, create a project from `vdugeri/pixelforge` (the Railway GitHub app needs
+   access to the private repo). Railway builds the root `Dockerfile`.
+2. Add **New → Database → PostgreSQL**.
+3. On the web service, set the variables listed in `PLAN.md` §17 — notably
+   `APP_KEY=${{secret(32)}}` and `DB_URL=${{Postgres.DATABASE_URL}}`.
+4. **Settings → Networking → Generate Domain**.
+5. Deploy; on boot the container runs `migrate --force --seed` (idempotent).
+6. Register `https://<domain>/webhooks/pixelforge` for the production key.
+7. Run the smoke checklist in `PLAN.md` §17.
 
-Free-tier caveats: the service spins down after 15 minutes without traffic and takes about
-a minute to wake, so the worker and scheduler only run while it is awake (a webhook or page
-visit wakes it and pending work resumes). The free Postgres database expires 30 days after
-creation; point `DB_URL` at a free Neon database for a longer-lived demo. Laravel Cloud,
-Railway or Fly.io can run the same image with a separate worker and scheduler when the plan
-allows it.
+Railway bills by usage, so the trial credit lasts longer if the service idles or if you
+enable **Serverless** (sleep on inactivity). While it sleeps the worker and scheduler sleep
+too; a webhook or page visit wakes the service and pending work resumes. The same image
+also runs on Render, Laravel Cloud or Fly.io.
 
 ## Known limitations
 

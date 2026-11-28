@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # Production image: one container that serves the app, drains the queue and runs
-# the scheduler. Platforms without free background workers (Render free, for
-# example) can still run the whole application.
+# the scheduler. Single-container deployment keeps platforms that bill per
+# service (Railway, Render) cheap while still processing jobs in the background.
 
 FROM node:22-alpine AS assets
 

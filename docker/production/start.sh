@@ -3,10 +3,21 @@
 set -euo pipefail
 
 export PORT="${PORT:-8080}"
-# Render exposes its public URL; use it when APP_URL is not provided.
-export APP_URL="${APP_URL:-${RENDER_EXTERNAL_URL:-http://localhost:${PORT}}}"
 
-# Render's generateValue produces base64 of 32 bytes without Laravel's prefix.
+# Derive the public URL from the platform when APP_URL is not provided.
+if [ -z "${APP_URL:-}" ]; then
+    if [ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ]; then
+        APP_URL="https://${RAILWAY_PUBLIC_DOMAIN}"
+    elif [ -n "${RENDER_EXTERNAL_URL:-}" ]; then
+        APP_URL="${RENDER_EXTERNAL_URL}"
+    else
+        APP_URL="http://localhost:${PORT}"
+    fi
+fi
+export APP_URL
+
+# Platform variable generators (e.g. Railway's secret()) may produce base64
+# of 32 bytes without Laravel's prefix.
 if [ -n "${APP_KEY:-}" ] && [ "${APP_KEY#base64:}" = "${APP_KEY}" ] && [ "${#APP_KEY}" -eq 44 ]; then
     export APP_KEY="base64:${APP_KEY}"
 fi
