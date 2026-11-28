@@ -78,6 +78,41 @@ final class GenerationService
         return $estimate;
     }
 
+    /**
+     * Price range for each quality at the input's size, prompt and references,
+     * so the UI can show what each choice costs before the user picks one.
+     *
+     * @return array<string, array{min_user_cost_nano_usd: int, max_user_cost_nano_usd: int}>
+     *
+     * @throws PricingUnavailableException
+     */
+    public function estimateOptions(GenerationInput $input): array
+    {
+        $pricing = $this->pricing->current();
+
+        if ($pricing === null) {
+            throw new PricingUnavailableException;
+        }
+
+        $options = [];
+
+        foreach ((array) config('generation.qualities', []) as $quality) {
+            $variant = new GenerationInput($input->prompt, $input->size, (string) $quality, $input->referenceImageUrls);
+
+            try {
+                $options[(string) $quality] = [
+                    'min_user_cost_nano_usd' => $this->estimateCost->minimum($variant, $pricing)->value,
+                    'max_user_cost_nano_usd' => ($this->estimateCost)($variant, $pricing)->userPrice->value,
+                ];
+            } catch (\InvalidArgumentException) {
+                // The provider's rate card has no entry for this combination.
+                continue;
+            }
+        }
+
+        return $options;
+    }
+
     public function request(User $user, GenerationInput $input): Generation
     {
         $estimate = $this->estimate($input);
@@ -126,9 +161,9 @@ final class GenerationService
         return $this->generations->findForUser($userId, $id);
     }
 
-    public function listForUser(int $userId): LengthAwarePaginator
+    public function listForUser(int $userId, ?int $perPage = null): LengthAwarePaginator
     {
-        return $this->generations->paginateForUser($userId, (int) config('generation.per_page', 15));
+        return $this->generations->paginateForUser($userId, $perPage ?? (int) config('generation.per_page', 15));
     }
 
     public function hasActiveForUser(int $userId): bool

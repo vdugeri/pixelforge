@@ -86,4 +86,28 @@ class PricingTest extends TestCase
             NanoUsd::fromNano($cost->value)->multiplyPercentCeil(125)->value,
         );
     }
+
+    #[Test]
+    public function it_computes_a_minimum_estimate_from_the_low_ends_of_the_ranges(): void
+    {
+        $pricing = Pricing::fromArray($this->pricingPayload());
+        $input = new GenerationInput(
+            prompt: str_repeat('x', 400),
+            size: '1536x1024',
+            quality: 'high',
+            referenceImageUrls: ['https://example.com/a.png', 'https://example.com/b.png'],
+        );
+
+        $tokens = (new TokenEstimator)->estimateMinimum($input, $pricing);
+        $calculator = new CostCalculator;
+        $providerCost = $calculator->estimatedProviderCost($tokens, $pricing);
+
+        // Text is 15% under the 100-token baseline; reasoning is the quality's minimum.
+        $this->assertSame(85, $tokens->inputText);
+        $this->assertSame(1_530, $tokens->inputImage);
+        $this->assertSame(6_450, $tokens->output);
+        $this->assertSame(1_000, $tokens->reasoning);
+        $this->assertSame(286_225_000, $providerCost->value);
+        $this->assertSame(357_781_250, $calculator->userPrice($providerCost)->value);
+    }
 }

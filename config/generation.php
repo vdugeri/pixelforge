@@ -12,6 +12,7 @@ return [
     'default_quality' => 'medium',
 
     'per_page' => 15,
+    'studio_per_page' => 24,
     'poll_after_seconds' => 45,
     'terminal_timeout_minutes' => 15,
 

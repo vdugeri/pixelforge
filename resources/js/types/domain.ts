@@ -15,6 +15,8 @@ export interface Generation {
     size: string;
     quality: string;
     status: GenerationStatus;
+    /** False while we are still trying to hand the request to the provider. */
+    accepted_by_provider: boolean;
     reference_image_urls: string[];
     estimated_provider_cost_nano_usd: number;
     estimated_user_cost_nano_usd: number;
@@ -66,7 +68,16 @@ export interface EstimateTokenBreakdown {
     total_tokens: number;
 }
 
+export interface PriceRange {
+    min_user_cost_nano_usd: number;
+    max_user_cost_nano_usd: number;
+}
+
 export interface EstimateResponse {
+    /** Range for the selected quality (null if the rate card lacks it). */
+    range: PriceRange | null;
+    /** Range for every quality at the current prompt, size and references. */
+    quality_options: Record<string, PriceRange>;
     data: {
         tokens: EstimateTokenBreakdown;
         estimated_provider_cost_nano_usd: number;

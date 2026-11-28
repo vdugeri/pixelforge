@@ -259,4 +259,90 @@ class GenerationTest extends TestCase
             'reference_image_urls.1' => 'Enter a valid http(s) image URL.',
         ]);
     }
+
+    #[Test]
+    public function the_estimate_includes_a_price_range_for_every_quality(): void
+    {
+        $this->fakePricing();
+
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->postJson('/generations/estimate', [
+            'prompt' => str_repeat('x', 400),
+            'size' => '1536x1024',
+            'quality' => 'high',
+            'reference_image_urls' => ['https://example.com/a.png', 'https://example.com/b.png'],
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('range.min_user_cost_nano_usd', 357_781_250);
+        $response->assertJsonPath('range.max_user_cost_nano_usd', 467_343_750);
+        $response->assertJsonPath('quality_options.low.min_user_cost_nano_usd', 40_656_250);
+        $response->assertJsonPath('quality_options.low.max_user_cost_nano_usd', 48_656_250);
+        $response->assertJsonPath('quality_options.medium.min_user_cost_nano_usd', 105_281_250);
+        $response->assertJsonPath('quality_options.medium.max_user_cost_nano_usd', 133_593_750);
+        $response->assertJsonPath('quality_options.high.max_user_cost_nano_usd', 467_343_750);
+    }
+
+    #[Test]
+    public function the_studio_page_lists_generations_and_whether_the_provider_accepted_them(): void
+    {
+        $user = User::factory()->create(['credit_balance_nano_usd' => 5_000_000_000]);
+
+        foreach ([null => 'Not yet submitted', 'gen_1' => 'Accepted'] as $providerId => $prompt) {
+            Generation::query()->create([
+                'reference' => (string) Str::ulid(),
+                'user_id' => $user->id,
+                'prompt' => $prompt,
+                'size' => '1024x1536',
+                'quality' => 'low',
+                'reference_image_urls' => [],
+                'status' => 'queued',
+                'provider_generation_id' => $providerId === '' ? null : $providerId,
+                'estimated_provider_cost_nano_usd' => 100,
+                'estimated_user_cost_nano_usd' => 125,
+            ]);
+        }
+
+        $this->actingAs($user)
+            ->get('/studio')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Studio/Index')
+                ->where('hasActiveGenerations', true)
+                ->where('balance.available_nano_usd', 5_000_000_000)
+                ->has('options.sizes', 3)
+                ->has('generations.data', 2)
+                ->where('generations.data.0.prompt', 'Accepted')
+                ->where('generations.data.0.accepted_by_provider', true)
+                ->where('generations.data.1.accepted_by_provider', false));
+    }
+
+    #[Test]
+    public function the_studio_requires_authentication(): void
+    {
+        $this->get('/studio')->assertRedirect('/login');
+    }
+
+    #[Test]
+    public function submitting_from_the_studio_returns_to_the_studio(): void
+    {
+        $this->fakePricing();
+        Queue::fake();
+
+        $user = User::factory()->create(['credit_balance_nano_usd' => 5_000_000_000]);
+
+        $this->actingAs($user)->post('/generations', [
+            'prompt' => 'A lighthouse',
+            'size' => '1024x1024',
+            'quality' => 'low',
+            'studio' => true,
+        ])->assertRedirect('/studio');
+
+        $this->actingAs($user)->post('/generations', [
+            'prompt' => 'A lighthouse',
+            'size' => '1024x1024',
+            'quality' => 'low',
+        ])->assertRedirect('/generations');
+    }
 }

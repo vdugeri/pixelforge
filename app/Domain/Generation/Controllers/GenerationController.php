@@ -110,6 +110,6 @@ final class GenerationController
 
         Inertia::flash('success', 'Generation queued. We will update its status as soon as Pixelforge responds.');
 
-        return redirect()->route('generations.index');
+        return redirect()->route($request->boolean('studio') ? 'studio.index' : 'generations.index');
     }
 }
