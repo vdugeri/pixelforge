@@ -217,10 +217,35 @@ never logged; a redaction processor is defence in depth. Every HTTP response car
 
 `/admin/report` (admin only) shows revenue charged to users, provider cost from
 `GET /v1/usage`, local per-generation provider cost, profit and margin — per UTC day and
-per user. It includes token-level reconciliation and surfaces missing usage days or
-provider-cost deltas. “Refresh usage” syncs the last 30 days; the scheduler also syncs
-hourly. Provider usage is billed on the UTC completion day, so local costs are grouped by
+per user. “Refresh usage” syncs the last 30 days; the scheduler also syncs hourly.
+Provider usage is billed on the UTC completion day, so local costs are grouped by
 `completed_at`.
+
+Every generation records a **fingerprint of the API key** that created it (a hash, never
+the key). Because Pixelforge usage is per key, reconciliation compares only generations
+created with the **current** key. Costs from retired keys are shown separately and still
+count toward profit. The page also includes a **webhook health** panel: current key
+fingerprint, events received in the last 24 hours, and how many recent generations have a
+matching provider event.
+
+Run the doctor after any key or credential change:
+
+```bash
+make doctor      # docker compose exec app php artisan pixelforge:doctor
+```
+
+It prints the key/secret fingerprints, last webhook event, event coverage and usage-sync
+time, and **exits non-zero** when generations exist for the current key but no webhooks
+have arrived.
+
+### Rotating the Pixelforge key
+
+1. Create the new key in the Pixelforge dashboard and note its `whsec_…` secret.
+2. Set `PIXELFORGE_API_KEY` and `PIXELFORGE_WEBHOOK_SECRET` on the host and redeploy.
+3. Register `https://<host>/webhooks/pixelforge` **for the new key** and send a test event.
+4. Run `pixelforge:doctor`; it must print `webhook_healthy yes`.
+5. Run “Refresh usage”. Generations from the old key appear under “other API keys” and are
+excluded from reconciliation.
 
 ## Deployment
 

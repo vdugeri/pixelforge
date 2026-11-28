@@ -1,4 +1,4 @@
-.PHONY: up down build bootstrap fresh test typecheck lint logs ps tunnel
+.PHONY: up down build bootstrap fresh test typecheck lint logs ps tunnel doctor
 
 up:
 	docker compose up -d
@@ -37,3 +37,6 @@ ps:
 
 tunnel:
 	ngrok http 8000
+
+doctor:
+	docker compose exec app php artisan pixelforge:doctor

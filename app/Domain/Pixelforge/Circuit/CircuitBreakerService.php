@@ -7,6 +7,7 @@ namespace App\Domain\Pixelforge\Circuit;
 use App\Domain\Pixelforge\Exceptions\CircuitOpenException;
 use App\Domain\Pixelforge\Models\CircuitBreaker;
 use App\Domain\Pixelforge\Repositories\CircuitBreakerRepository;
+use App\Domain\Pixelforge\Support\KeyFingerprint;
 use App\Support\Logging\LogContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -24,9 +25,7 @@ final class CircuitBreakerService
 
     public function nameFor(CircuitOperation $operation): string
     {
-        $keyFingerprint = substr(hash('sha256', (string) config('pixelforge.api_key')), 0, 12);
-
-        return $operation->value.'#'.$keyFingerprint;
+        return $operation->value.'#'.(KeyFingerprint::current() ?? 'none');
     }
 
     /**

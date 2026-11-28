@@ -8,6 +8,7 @@ use App\Domain\Billing\ValueObjects\NanoUsd;
 use App\Domain\Generation\Data\GenerationInput;
 use App\Domain\Generation\Enums\GenerationStatus;
 use App\Domain\Generation\Models\Generation;
+use App\Domain\Pixelforge\Support\KeyFingerprint;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -30,6 +31,7 @@ final class EloquentGenerationRepository implements GenerationRepository
             'reference_image_urls' => $input->referenceImageUrls,
             'status' => GenerationStatus::Queued,
             'submit_attempts' => 0,
+            'provider_key_fingerprint' => KeyFingerprint::current(),
             'estimated_provider_cost_nano_usd' => $estimatedProviderCost->value,
             'estimated_user_cost_nano_usd' => $estimatedUserCost->value,
         ]);

@@ -9,6 +9,8 @@ use App\Domain\Billing\Models\LedgerEntry;
 use App\Domain\Generation\Enums\GenerationStatus;
 use App\Domain\Generation\Models\Generation;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pixelforge\Models\ProviderEvent;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
 final class EloquentReportRepository implements ReportRepository
@@ -32,11 +34,12 @@ final class EloquentReportRepository implements ReportRepository
         return $result;
     }
 
-    public function localCostByDay(CarbonInterface $from, CarbonInterface $to): array
+    public function localCostByDay(CarbonInterface $from, CarbonInterface $to, ?string $fingerprint = null): array
     {
         $rows = Generation::query()
             ->where('status', GenerationStatus::Succeeded)
             ->whereBetween('completed_at', [$from->startOfDay(), $to->endOfDay()])
+            ->when($fingerprint !== null, fn ($query) => $query->where('provider_key_fingerprint', $fingerprint))
             ->selectRaw(<<<'SQL'
                 to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') as day,
                 COALESCE(SUM(actual_provider_cost_nano_usd), 0) as provider_cost,
@@ -133,5 +136,41 @@ final class EloquentReportRepository implements ReportRepository
                 $user->getKey() => ['name' => $user->name, 'email' => $user->email],
             ])
             ->all();
+    }
+
+    public function lastProviderEventAt(): ?CarbonInterface
+    {
+        $receivedAt = ProviderEvent::query()->max('received_at');
+
+        return $receivedAt === null ? null : CarbonImmutable::parse($receivedAt);
+    }
+
+    public function providerEventCountSince(CarbonInterface $since): int
+    {
+        return ProviderEvent::query()->where('received_at', '>=', $since)->count();
+    }
+
+    public function webhookCoverage(CarbonInterface $since, ?string $fingerprint): array
+    {
+        if ($fingerprint === null) {
+            return ['generations' => 0, 'with_events' => 0];
+        }
+
+        $generations = Generation::query()
+            ->where('provider_key_fingerprint', $fingerprint)
+            ->where('created_at', '>=', $since)
+            ->whereNotNull('provider_generation_id');
+
+        $total = (clone $generations)->count();
+
+        $withEvents = (clone $generations)
+            ->whereExists(function ($query): void {
+                $query->selectRaw('1')
+                    ->from('provider_events')
+                    ->whereColumn('provider_events.provider_generation_id', 'generations.provider_generation_id');
+            })
+            ->count();
+
+        return ['generations' => $total, 'with_events' => $withEvents];
     }
 }

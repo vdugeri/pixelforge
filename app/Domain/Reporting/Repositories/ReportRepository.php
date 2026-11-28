@@ -16,7 +16,7 @@ interface ReportRepository
     /**
      * @return array<string, array<string, int>>
      */
-    public function localCostByDay(CarbonInterface $from, CarbonInterface $to): array;
+    public function localCostByDay(CarbonInterface $from, CarbonInterface $to, ?string $fingerprint = null): array;
 
     /**
      * @return array<int, int> user id => charged nano-USD (positive)
@@ -33,4 +33,13 @@ interface ReportRepository
      * @return array<int, array{name: string, email: string}>
      */
     public function usersByIds(array $userIds): array;
+
+    public function lastProviderEventAt(): ?CarbonInterface;
+
+    public function providerEventCountSince(CarbonInterface $since): int;
+
+    /**
+     * @return array{generations: int, with_events: int}
+     */
+    public function webhookCoverage(CarbonInterface $since, ?string $fingerprint): array;
 }

@@ -112,7 +112,7 @@ function tokenDelta(key: TokenKey): string {
                 }}
             </p>
             <p class="mt-1 text-xs">
-                Provider-cost delta (local − usage):
+                Provider-cost delta for the current key (local − usage):
                 {{
                     formatNanoUsd(
                         report.reconciliation.provider_cost_delta_nano_usd,
@@ -126,8 +126,47 @@ function tokenDelta(key: TokenKey): string {
                     Missing usage days with local generations:
                     {{ report.reconciliation.missing_usage_days.join(', ') }}.
                 </span>
+                <span v-if="report.reconciliation.other_keys.generations > 0">
+                    {{ report.reconciliation.other_keys.generations }} generation(s)
+                    from other API keys
+                    ({{ formatNanoUsd(report.reconciliation.other_keys.provider_cost_nano_usd) }})
+                    are included in profit but excluded from reconciliation.
+                </span>
+                Key {{ report.reconciliation.current_key_fingerprint ?? 'not configured' }}.
                 Last usage sync:
                 {{ formatDateTime(report.last_synced_at) }}.
+            </p>
+        </div>
+
+        <div
+            class="mb-6 rounded-xl border px-4 py-3 text-sm"
+            :class="
+                report.integration.webhook_healthy
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-rose-200 bg-rose-50 text-rose-900'
+            "
+        >
+            <p class="font-semibold">
+                {{
+                    report.integration.webhook_healthy
+                        ? 'Webhook delivery looks healthy.'
+                        : 'No webhooks received for the current key in the last 24 hours.'
+                }}
+            </p>
+            <p class="mt-1 text-xs">
+                Key {{ report.integration.key_fingerprint ?? 'not configured' }} ·
+                events (24h): {{ report.integration.events_last_24h }} ·
+                generations with events:
+                {{ report.integration.generations_with_events_last_24h }}/{{
+                    report.integration.generations_last_24h
+                }} ·
+                last event: {{ formatDateTime(report.integration.last_event_received_at) }}.
+            </p>
+            <p v-if="!report.integration.webhook_healthy" class="mt-1 text-xs">
+                Check that the Pixelforge dashboard key matches
+                PIXELFORGE_API_KEY, that its webhook URL points to
+                <code class="rounded bg-rose-100 px-1 py-0.5">/webhooks/pixelforge</code>
+                on this host, then send a test event.
             </p>
         </div>
 
@@ -204,7 +243,7 @@ function tokenDelta(key: TokenKey): string {
                             <th class="px-4 py-3 font-semibold">Date</th>
                             <th class="px-4 py-3 text-right font-semibold">Revenue</th>
                             <th class="px-4 py-3 text-right font-semibold">Provider (usage)</th>
-                            <th class="px-4 py-3 text-right font-semibold">Provider (local)</th>
+                            <th class="px-4 py-3 text-right font-semibold">Provider (local, this key)</th>
                             <th class="px-4 py-3 text-right font-semibold">Delta</th>
                             <th class="px-4 py-3 text-right font-semibold">Profit</th>
                             <th class="px-4 py-3 text-right font-semibold">Gens</th>
@@ -242,7 +281,7 @@ function tokenDelta(key: TokenKey): string {
                             </td>
                             <td class="px-4 py-3 text-right">
                                 <MoneyAmount
-                                    :amount="day.provider_cost_local_nano_usd"
+                                    :amount="day.provider_cost_local_current_key_nano_usd"
                                     muted
                                 />
                             </td>
@@ -264,12 +303,21 @@ function tokenDelta(key: TokenKey): string {
                             </td>
                             <td class="px-4 py-3 text-right text-slate-600">
                                 {{ day.generations_usage }} /
-                                {{ day.generations_local }}
+                                {{ day.generations_local_current_key }}
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
+            <p
+                v-if="report.reconciliation.other_keys.generations > 0"
+                class="border-t border-slate-100 px-6 py-3 text-xs text-slate-500"
+            >
+                Other API keys: {{ report.reconciliation.other_keys.generations }}
+                generation(s) costing
+                {{ formatNanoUsd(report.reconciliation.other_keys.provider_cost_nano_usd) }}
+                (counted in profit, excluded from this key's reconciliation).
+            </p>
         </section>
 
         <section class="mb-8 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -367,7 +415,8 @@ function tokenDelta(key: TokenKey): string {
             </div>
             <p class="mt-3 text-xs text-slate-400">
                 A zero delta in every row means our per-generation token records
-                match Pixelforge’s daily usage report for this range.
+                for the current key match Pixelforge’s daily usage report for
+                this range.
             </p>
         </section>
     </AppLayout>

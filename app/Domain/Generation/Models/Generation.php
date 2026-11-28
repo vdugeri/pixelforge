@@ -19,6 +19,7 @@ final class Generation extends Model
         'reference_image_urls',
         'status',
         'provider_generation_id',
+        'provider_key_fingerprint',
         'provider_rates',
         'submit_attempts',
         'estimated_provider_cost_nano_usd',

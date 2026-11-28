@@ -103,12 +103,17 @@ export interface ReportDay {
     revenue_nano_usd: number;
     provider_cost_usage_nano_usd: number;
     provider_cost_local_nano_usd: number;
+    provider_cost_local_current_key_nano_usd: number;
+    provider_cost_other_keys_nano_usd: number;
     profit_nano_usd: number;
     provider_cost_delta_nano_usd: number;
     generations_usage: number;
     generations_local: number;
+    generations_local_current_key: number;
+    generations_other_keys: number;
     tokens_usage: GenerationTokens;
-    tokens_local: GenerationTokens;
+    tokens_local_current_key: GenerationTokens;
+    tokens_local_all_keys: GenerationTokens;
 }
 
 export interface ReportUserRow {
@@ -121,6 +126,18 @@ export interface ReportUserRow {
     generations: number;
 }
 
+export interface IntegrationHealth {
+    key_fingerprint: string | null;
+    webhook_secret_fingerprint: string | null;
+    events_last_24h: number;
+    last_event_received_at: string | null;
+    generations_last_24h: number;
+    generations_with_events_last_24h: number;
+    webhook_healthy: boolean;
+    last_usage_sync_at: string | null;
+    checked_at: string;
+}
+
 export interface AdminReport {
     range: { from: string; to: string };
     days: ReportDay[];
@@ -129,20 +146,32 @@ export interface AdminReport {
         revenue_nano_usd: number;
         provider_cost_usage_nano_usd: number;
         provider_cost_local_nano_usd: number;
+        provider_cost_local_current_key_nano_usd: number;
+        provider_cost_other_keys_nano_usd: number;
         profit_nano_usd: number;
         generations_usage: number;
         generations_local: number;
+        generations_local_current_key: number;
+        generations_other_keys: number;
         provider_cost_delta_nano_usd: number;
         margin_percent: number | null;
     };
     tokens: {
         usage: GenerationTokens;
         local: GenerationTokens;
+        local_all_keys: GenerationTokens;
     };
     reconciliation: {
         provider_cost_delta_nano_usd: number;
         tokens_match: boolean;
         missing_usage_days: string[];
+        current_key_fingerprint: string | null;
+        other_keys: {
+            generations: number;
+            provider_cost_nano_usd: number;
+            tokens: GenerationTokens;
+        };
     };
+    integration: IntegrationHealth;
     last_synced_at: string | null;
 }
