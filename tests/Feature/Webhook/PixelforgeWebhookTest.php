@@ -163,6 +163,30 @@ class PixelforgeWebhookTest extends TestCase
     }
 
     #[Test]
+    public function an_event_with_a_conflicting_provider_id_is_not_applied(): void
+    {
+        $user = User::factory()->create(['credit_balance_nano_usd' => 1_000_000_000]);
+        $generation = $this->makeGeneration($user);
+
+        $this->postWebhook($this->webhookEvent(
+            'generation.succeeded',
+            $this->succeededGenerationPayload([
+                ...$this->generationMetadata($generation),
+                'id' => 'gen_someone_else',
+            ]),
+            'evt_conflicting_provider_id',
+        ))->assertNoContent();
+
+        $generation->refresh();
+
+        $this->assertSame('gen_test_1', $generation->provider_generation_id);
+        $this->assertSame(GenerationStatus::Queued, $generation->status);
+        $this->assertNull($generation->actual_user_cost_nano_usd);
+        $this->assertDatabaseCount('ledger_entries', 0);
+        $this->assertSame(1_000_000_000, $user->fresh()->credit_balance_nano_usd);
+    }
+
+    #[Test]
     public function an_event_can_arrive_before_the_create_response_is_saved(): void
     {
         $user = User::factory()->create(['credit_balance_nano_usd' => 1_000_000_000]);
