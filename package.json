@@ -1,10 +1,12 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
+    "name": "prompt-edit-challenge",
     "private": true,
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "typecheck": "vue-tsc --noEmit"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",

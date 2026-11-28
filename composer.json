@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "prompt-edit/challenge",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "Pixelforge image generation app built with Laravel, Inertia, Vue and TypeScript.",
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {

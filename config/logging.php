@@ -1,5 +1,8 @@
 <?php
 
+use App\Support\Logging\RedactSensitiveDataProcessor;
+use App\Support\Logging\ServiceMetadataProcessor;
+use App\Support\Logging\StructuredJsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -19,6 +22,8 @@ return [
     */
 
     'default' => env('LOG_CHANNEL', 'stack'),
+
+    'service' => env('LOG_SERVICE', 'prompt-edit'),
 
     /*
     |--------------------------------------------------------------------------
@@ -103,6 +108,22 @@ return [
             ],
             'formatter' => env('LOG_STDERR_FORMATTER'),
             'processors' => [PsrLogMessageProcessor::class],
+        ],
+
+        'structured' => [
+            'driver' => 'monolog',
+            'name' => 'structured',
+            'level' => env('LOG_LEVEL', 'info'),
+            'handler' => StreamHandler::class,
+            'handler_with' => [
+                'stream' => env('LOG_STREAM', 'php://stderr'),
+            ],
+            'formatter' => StructuredJsonFormatter::class,
+            'processors' => [
+                ServiceMetadataProcessor::class,
+                RedactSensitiveDataProcessor::class,
+                PsrLogMessageProcessor::class,
+            ],
         ],
 
         'syslog' => [

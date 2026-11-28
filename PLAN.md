@@ -1,6 +1,6 @@
 # Pixelforge Image Generation — Implementation Plan
 
-**Status:** draft for review — Pixelforge contract captured from the docs; no application code written yet
+**Status:** implemented and running locally (Docker Compose + Postgres 18); public deployment pending host/Pixelforge credentials
 **Stack:** Laravel 12 · Vue 3 · Inertia 3 · TypeScript (strict) · Tailwind 4 · PostgreSQL · database queue
 **Local development:** fully containerized Docker Compose stack (Sail runtime, vendored) — app, Vite, queue worker, scheduler, Postgres
 **Deployment target:** Laravel Cloud (public HTTPS + managed Postgres + queue worker + scheduler)
@@ -31,19 +31,36 @@ Authenticated users submit image-generation prompts to Pixelforge. The app:
 
 | Item | State |
 |---|---|
-| Laravel | 12.74 skeleton; host has PHP 8.5, the Docker runtime pins PHP 8.4 |
-| Inertia server | `inertiajs/inertia-laravel` 3.8 installed |
-| Inertia client | `@inertiajs/vue3` 3.11, Vue 3.5, TypeScript 6, Vite 7 |
-| Tailwind | 4.x via `@tailwindcss/vite` |
-| Inertia middleware | published, **not registered** |
-| Frontend | no Vue pages yet; default Blade welcome |
-| Database | `.env` still uses SQLite; will be replaced by Postgres 18 in Docker |
-| Docker / Sail | Docker installed; `laravel/sail` present in dev dependencies; no `compose.yaml` yet |
-| Pixelforge | Docs reviewed (base URL `https://pixelforge.promptedit.dev/v1`); API key + per-key webhook secret still needed |
-| Logging | Laravel default channel; structured JSON logging planned |
-| Domain code | none |
+| Laravel | 12.74; local Docker runtime pins PHP 8.4 (host PHP is only used for optional host-side commands) |
+| Inertia server/client | `inertiajs/inertia-laravel` 3.8 + `@inertiajs/vue3` 3.11, middleware registered, flash + `usePoll` in use |
+| Frontend | Vue 3.5 + TypeScript strict (`vue-tsc`) + Tailwind 4; login/register, create, history, credits, admin report pages |
+| Database | PostgreSQL 18 in Compose; `prompt_edit` dev DB + `prompt_edit_test` test DB created by the init script |
+| Docker | `compose.yaml` (app, vite, queue, scheduler, pgsql, optional tunnel) + vendored `docker/8.4` Sail runtime + `docker/postgres/init` |
+| Queue | `database` driver; `webhooks` queue prioritised over `default`; scheduler runs polling/watchdogs/usage sync/ops snapshot |
+| Pixelforge | Full anti-corruption layer: client, pricing cache, DTOs, signature verifier, webhook ingestion, usage sync |
+| Logging | Structured JSON channel active, `request_id` middleware, queue/scheduler listeners, redaction processor |
+| Domain code | Feature-first domains: Identity, Generation, Billing, Pixelforge, Reporting |
+| Tests | 46 PHPUnit tests / 246 assertions, run against the dedicated Postgres test DB |
+| Deployment | Laravel Cloud configuration documented, not executed (needs Cloud + production Pixelforge credentials) |
 
-The earlier "technical folders" layout (`app/Services`, `app/Repositories`, …) is **superseded** by the feature-first layout in §6.
+### Implementation notes and deviations
+
+- `generations.submit_attempts` was added so real create attempts can be capped while
+  circuit/limiter waits use queue age rather than consuming the retry budget.
+- Credit balances (stretch B) are implemented by default: `users.credit_balance_nano_usd`,
+  `credit_holds`, fake purchases and affordability blocking. `BILLING_ENABLED=false`
+  disables holds while still recording the ledger.
+- The admin report (stretch A) is implemented, including hourly usage sync,
+  token/cost reconciliation and a manual refresh.
+- `pixelforge:circuit` is a single command: `pixelforge:circuit status` or
+  `pixelforge:circuit reset [--operation=create]`.
+- Docker maps the app to `http://localhost:8000` (container port 80). PostgreSQL 18 needs
+  its volume mounted at `/var/lib/postgresql` (not `.../data`).
+- Tests force `DB_DATABASE=prompt_edit_test` (plus `array` cache/session) in
+  `tests/TestCase.php` before the app boots; Dotenv's `$_SERVER` precedence otherwise
+  lets the container's dev DB win over `phpunit.xml`.
+- The current state of the app is documented in `README.md`; the sections below remain the
+  design record.
 
 Note: Inertia 3 is in use, so we use its native flash API (`Inertia::flash(...)`, `usePage().flash`), `usePoll`, and `useHttp` rather than v2 patterns.
 

@@ -1,0 +1,132 @@
+name: prompt-edit
+
+services:
+  app:
+    build:
+      context: ./docker/8.4
+      dockerfile: Dockerfile
+      args:
+        WWWGROUP: ${WWWGROUP:-1000}
+    image: prompt-edit/app
+    ports:
+      - "${APP_PORT:-8000}:80"
+    environment:
+      WWWUSER: ${WWWUSER:-1000}
+      WWWGROUP: ${WWWGROUP:-1000}
+      APP_URL: ${APP_URL:-http://localhost:8000}
+      DB_HOST: pgsql
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-prompt_edit}
+      DB_USERNAME: ${DB_USERNAME:-sail}
+      DB_PASSWORD: ${DB_PASSWORD:-password}
+      QUEUE_CONNECTION: database
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      VITE_PORT: ${VITE_PORT:-5173}
+    volumes:
+      - .:/var/www/html
+      - node_modules:/var/www/html/node_modules
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    networks:
+      - prompt-edit
+
+  vite:
+    image: prompt-edit/app
+    command: bash /var/www/html/docker/8.4/vite-entrypoint.sh
+    environment:
+      SUPERVISOR_PHP_USER: root
+      WWWUSER: ${WWWUSER:-1000}
+      WWWGROUP: ${WWWGROUP:-1000}
+      VITE_PORT: ${VITE_PORT:-5173}
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-false}
+    ports:
+      - "${VITE_PORT:-5173}:${VITE_PORT:-5173}"
+    volumes:
+      - .:/var/www/html
+      - node_modules:/var/www/html/node_modules
+    depends_on:
+      - app
+    networks:
+      - prompt-edit
+
+  queue:
+    image: prompt-edit/app
+    command: php artisan queue:work --queue=webhooks,default --tries=5 --backoff=10 --timeout=60
+    environment:
+      WWWUSER: ${WWWUSER:-1000}
+      DB_HOST: pgsql
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-prompt_edit}
+      DB_USERNAME: ${DB_USERNAME:-sail}
+      DB_PASSWORD: ${DB_PASSWORD:-password}
+      QUEUE_CONNECTION: database
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+    volumes:
+      - .:/var/www/html
+      - node_modules:/var/www/html/node_modules
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    networks:
+      - prompt-edit
+
+  scheduler:
+    image: prompt-edit/app
+    command: php artisan schedule:work
+    environment:
+      WWWUSER: ${WWWUSER:-1000}
+      DB_HOST: pgsql
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-prompt_edit}
+      DB_USERNAME: ${DB_USERNAME:-sail}
+      DB_PASSWORD: ${DB_PASSWORD:-password}
+      QUEUE_CONNECTION: database
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+    volumes:
+      - .:/var/www/html
+      - node_modules:/var/www/html/node_modules
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    networks:
+      - prompt-edit
+
+  pgsql:
+    image: postgres:18-alpine
+    ports:
+      - "${FORWARD_DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-prompt_edit}
+      POSTGRES_USER: ${DB_USERNAME:-sail}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-password}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init/10-create-testing-database.sql:/docker-entrypoint-initdb.d/10-create-testing-database.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sail", "-d", "prompt_edit"]
+      interval: 5s
+      retries: 12
+      timeout: 5s
+    networks:
+      - prompt-edit
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate --url http://app:80
+    depends_on:
+      - app
+    networks:
+      - prompt-edit
+
+networks:
+  prompt-edit:
+    driver: bridge
+
+volumes:
+  pgdata:
+  node_modules:

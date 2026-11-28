@@ -1,59 +1,238 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Prompt Edit — Pixelforge image generation
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Laravel 12 + Inertia 3 + Vue 3 + TypeScript application where authenticated users
+generate images through the [Pixelforge](https://pixelforge.promptedit.dev/docs) API.
+Users see a conservative price estimate before submitting, watch live status, and are
+charged Pixelforge's exact token cost plus a 25% markup in USD.
 
-## About Laravel
+Everything runs locally in Docker: Laravel, Vite, a queue worker, the scheduler and
+PostgreSQL 18.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## What is implemented
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- Session auth (login, open registration, logout) with a seeded demo user and operator.
+- Create page with prompt, size, quality and up to four reference image URLs.
+- Live **estimated maximum** price, computed from `GET /v1/pricing` (text +15%,
+  maximum reasoning tokens, exact output tokens).
+- Asynchronous submission via the database queue with `Idempotency-Key` and
+  `metadata.reference`.
+- Webhook ingestion with raw-body HMAC verification, event-id deduplication,
+  forward-only state transitions, out-of-order tolerance and charge-once ledger.
+- Polling fallback, stale-generation watchdog and unprocessed-event recovery.
+- Exact money in integer **nano-USD** (`1 USD = 1_000_000_000`); no floats.
+- Structured JSON logs with `request_id`, generation/reference and provider ids.
+- Per-operation circuit breakers (`create`, `read`, `pricing`, `usage`) backed by
+  Postgres, plus an outbound request-rate limiter.
+- Stretch: credit balances with holds/affordability blocking, fake credit purchases,
+  and an admin report that reconciles provider cost/tokens against `GET /v1/usage`.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Architecture
 
-## Learning Laravel
+The app is organised by feature, not by technical layer:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+```
+app/Domain/
+  Identity/     users, session auth
+  Generation/   create/estimate/history, state machine, jobs, repository
+  Billing/      nano-USD value object, ledger, holds, balances
+  Pixelforge/   anti-corruption layer: HTTP clients, DTOs, pricing,
+                signature verification, webhooks, circuit breakers, usage sync
+  Reporting/    admin report, usage records, reconciliation
+  Support/Logging/  JSON formatter, processors, correlation middleware/listeners
+```
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Every feature follows the same flow:
 
-## Laravel Sponsors
+```
+Controller (validate → call one service → return Inertia/JSON)
+  → Service (business logic, transactions)
+    → Repository (all Eloquent queries)
+      → Actions (small stateless steps) / DTOs / value objects
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+Controllers only inject services. Services inject repository contracts, which are
+bound to Eloquent implementations in each domain's service provider. Routes for each
+feature live in `routes/domains/*.php`; `routes/webhooks.php` is stateless (no session,
+no CSRF) and signature-protected.
 
-### Premium Partners
+## Money and pricing
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+- `NanoUsd` stores signed integers; the 9-decimal provider amounts parse exactly.
+- Rate card comes from `GET /v1/pricing`, cached for five minutes with a last-known-good
+  fallback. Each generation stores the `rates` returned at creation and is billed with
+  those fixed rates.
+- Provider cost = `Σ tokens × ratePerTokenNano`.
+- User price = `ceil(providerCost × (100 + markup) / 100)`; the 25% markup can produce
+  a fraction of a nano-dollar, so we round up.
+- The pre-submit figure is a **conservative maximum** and is labelled that way. The
+  actual amount is recorded when the generation succeeds.
+- Failed generations cost nothing: actual costs are `0`, no ledger entry is written,
+  and the credit hold is released.
 
-## Contributing
+## Idempotency and ordering
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+- `reference` (ULID) is both our correlation id and Pixelforge's `Idempotency-Key`;
+  it is also sent as `metadata.reference`.
+- `provider_events.provider_event_id` is unique, so the same webhook event is stored
+  and processed at most once.
+- `ledger_entries.generation_id` is unique, so a generation can be charged once even
+  if two different events race.
+- Status transitions are forward-only (`queued → processing → succeeded|failed`);
+  terminal states never change and webhooks/polling share the same transition function.
+- Events that arrive before the create response are resolved by `metadata.reference`.
+- `ping` events are acknowledged and ignored.
 
-## Code of Conduct
+## Rate limits and circuit breaking
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+- Outbound Pixelforge calls share a cache-backed budget of 55 requests/minute.
+- `Retry-After` is honoured, with capped exponential backoff and jitter.
+- Terminal errors (`content_policy_violation`, `validation_failed`, `invalid_api_key`,
+  `idempotency_key_reused`, `daily_limit_exceeded`) fail the generation without retry
+  and without billing.
+- Separate breakers per operation: 5 qualifying failures in 60s opens the breaker for
+  30s (doubling to 5 minutes); a half-open probe is leased for 20s. `4xx` and `429`
+  responses do not trip the breaker. While open, jobs release and generations stay
+  queued; the scheduler can fail work that exceeds the 15-minute watchdog.
+- Inspect/reset with:
 
-## Security Vulnerabilities
+```bash
+docker compose exec app php artisan pixelforge:circuit status
+docker compose exec app php artisan pixelforge:circuit reset --operation=create
+docker compose exec app php artisan ops:snapshot
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Local development (Docker)
 
-## License
+Prerequisites: Docker Desktop (or Docker Engine + Compose v2). No host PHP/Node needed.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+cp .env.example .env
+# macOS: set WWWUSER=$(id -u) and WWWGROUP=$(id -g) in .env
+docker compose build
+docker compose run --rm app composer install
+docker compose up -d
+docker compose exec app php artisan key:generate
+docker compose exec app php artisan migrate --seed
+```
+
+Or `make bootstrap`. The `vite` container installs npm dependencies into its named
+`node_modules` volume on first start, so no host Node install is needed.
+
+Set `WWWUSER`/`WWWGROUP` in `.env` to `id -u` / `id -g` so files written into the
+bind mount keep host ownership (especially on macOS, where the default 501/20 differs
+from the template's 1000/1000).
+
+Services:
+
+| Service | URL / purpose |
+| --- | --- |
+| `app` | http://localhost:8000 (`php artisan serve`) |
+| `vite` | http://localhost:5173 (HMR) |
+| `queue` | `queue:work --queue=webhooks,default` |
+| `scheduler` | `schedule:work` (polling, watchdogs, usage sync, ops snapshot) |
+| `pgsql` | postgres:18-alpine on port 5432, DB `prompt_edit` |
+| `tunnel` | optional `cloudflared` profile for public webhooks |
+
+Seeded accounts (override with `SEED_*` env vars):
+
+- `demo@example.com` / `password` — $5.00 demo credit
+- `admin@example.com` / `password` — operator, can see `/admin/report`
+
+Set `PIXELFORGE_API_KEY` and `PIXELFORGE_WEBHOOK_SECRET` in `.env` for live generations.
+Without a key the app still prices generations (the pricing endpoint is public), but a
+submission fails cleanly with “Image generation is not configured” and is not charged.
+
+### Webhooks locally
+
+Pixelforge rejects loopback/private webhook URLs. Either rely on the polling fallback, or
+start the tunnel profile and register the printed URL for your local API key:
+
+```bash
+docker compose --profile tunnel up -d tunnel
+docker compose logs tunnel
+```
+
+Then set that key's `whsec_…` as `PIXELFORGE_WEBHOOK_SECRET`.
+
+### Day-to-day commands
+
+```bash
+docker compose up -d
+docker compose logs -f app queue scheduler vite
+make test        # docker compose exec app php artisan test
+make typecheck   # vue-tsc --noEmit
+make lint        # Pint --test
+make fresh       # migrate:fresh --seed
+```
+
+Tests use a dedicated `prompt_edit_test` database created by the Postgres init script.
+`tests/TestCase.php` forces the test environment in `$_SERVER` before boot so tests can
+never touch the development database.
+
+## Configuration
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `PIXELFORGE_BASE_URL` | `https://pixelforge.promptedit.dev/v1` | |
+| `PIXELFORGE_API_KEY` | — | required for live generations |
+| `PIXELFORGE_WEBHOOK_SECRET` | — | `whsec_…` for the same key |
+| `PIXELFORGE_MARKUP_PERCENT` | `25` | |
+| `PIXELFORGE_CIRCUIT_BREAKER` | `true` | |
+| `BILLING_ENABLED` | `true` | holds + affordability |
+| `BILLING_WELCOME_CREDIT_NANO_USD` | `5000000000` | $5.00 on registration |
+| `LOG_CHANNEL` | `structured` | JSON on stderr |
+| `APP_VERSION` | `local` | emitted in every log record |
+
+Related config files: `config/pixelforge.php`, `config/generation.php`,
+`config/billing.php`, `config/logging.php`.
+
+## Observability
+
+Logs are one flat JSON object per line with `timestamp`, `level`, `event`, `message`,
+service/environment/version and correlation fields:
+
+```
+request_id → generation_id/reference → provider_generation_id/provider_event_id
+```
+
+Queue and scheduler lifecycle events, provider HTTP outcomes, circuit transitions,
+webhook reception/deduplication/processing, charges and reconciliation deltas are all
+logged. Prompts, reference URLs, image URLs, bodies, signatures, cookies and secrets are
+never logged; a redaction processor is defence in depth. Every HTTP response carries
+`X-Request-Id`.
+
+## Admin report
+
+`/admin/report` (admin only) shows revenue charged to users, provider cost from
+`GET /v1/usage`, local per-generation provider cost, profit and margin — per UTC day and
+per user. It includes token-level reconciliation and surfaces missing usage days or
+provider-cost deltas. “Refresh usage” syncs the last 30 days; the scheduler also syncs
+hourly. Provider usage is billed on the UTC completion day, so local costs are grouped by
+`completed_at`.
+
+## Deployment
+
+The app is ready for Laravel Cloud (or any host with PHP 8.4, Node, Postgres, a queue
+worker and the scheduler). It is **not deployed** in this repository because that needs
+a public host account plus Pixelforge production credentials.
+
+Production checklist:
+
+1. Create a Laravel Cloud app from this repository, PHP 8.4, managed Postgres.
+2. Build: `composer install --no-dev --optimize-autoloader`, `npm ci && npm run build`.
+3. Run `php artisan migrate --force` on deploy.
+4. Worker: `php artisan queue:work --queue=webhooks,default`.
+5. Scheduler: `php artisan schedule:run` every minute.
+6. Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, DB credentials,
+   `LOG_CHANNEL=structured`, `APP_VERSION=<git sha>`, and the **production** Pixelforge
+   key/secret.
+7. Register `https://<domain>/webhooks/pixelforge` for the production key.
+8. Run the smoke checklist in `PLAN.md` §17.
+
+## Known limitations
+
+- Images are not rehosted; Pixelforge signed URLs expire 24 hours after completion and a
+  placeholder is shown afterwards.
+- Credit purchases are fake (no payment provider).
+- Webhooks require a public URL; local development uses polling or the tunnel profile.
+- Registration is open and email verification/password reset are out of scope.
