@@ -60,10 +60,24 @@ final class IntegrationHealthService
 
     private static function expectedWebhookUrl(): ?string
     {
-        $appUrl = config('app.url');
+        $appUrl = trim((string) config('app.url'));
 
-        if (! is_string($appUrl) || trim($appUrl) === '') {
+        // Commands run outside the start script (e.g. `railway ssh`) do not
+        // inherit the APP_URL it exports, so fall back to the platform domain.
+        if ($appUrl === '' || $appUrl === 'http://localhost') {
+            $platformDomain = env('RAILWAY_PUBLIC_DOMAIN');
+
+            if (is_string($platformDomain) && $platformDomain !== '') {
+                $appUrl = 'https://'.$platformDomain;
+            }
+        }
+
+        if ($appUrl === '') {
             return null;
+        }
+
+        if (! str_contains($appUrl, '://')) {
+            $appUrl = 'https://'.$appUrl;
         }
 
         return rtrim($appUrl, '/').'/webhooks/pixelforge';
