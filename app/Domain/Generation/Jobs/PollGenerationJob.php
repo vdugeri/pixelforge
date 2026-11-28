@@ -44,6 +44,8 @@ final class PollGenerationJob implements ShouldQueue
         PixelforgeClient $client,
         CircuitBreakerService $circuit,
     ): void {
+        $generation = $generations->find($this->generationId);
+
         if ($generation === null) {
             return;
         }
