@@ -77,7 +77,7 @@ class ImageDownloadTest extends TestCase
 
         $this->actingAs($user)
             ->get("/generations/{$generation->id}/download")
-            ->assertRedirect('/generations');
+            ->assertRedirect('/studio');
 
         Http::assertNothingSent();
     }
@@ -92,7 +92,7 @@ class ImageDownloadTest extends TestCase
 
         $this->actingAs($user)
             ->get("/generations/{$generation->id}/download")
-            ->assertRedirect('/generations');
+            ->assertRedirect('/studio');
     }
 
     #[Test]

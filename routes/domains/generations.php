@@ -7,8 +7,11 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('auth')->group(function (): void {
     Route::get('/studio', StudioController::class)->name('studio.index');
-    Route::get('/generations', [GenerationController::class, 'index'])->name('generations.index');
-    Route::get('/generations/create', [GenerationController::class, 'create'])->name('generations.create');
+    // The Studio replaced the separate history and create pages. Keep the old
+    // URLs (bookmarks, emailed links) working, behind auth so guests still
+    // land on the login page.
+    Route::get('/generations', fn () => redirect()->route('studio.index'))->name('generations.index');
+    Route::get('/generations/create', fn () => redirect()->route('studio.index'))->name('generations.create');
     Route::post('/generations', [GenerationController::class, 'store'])
         ->middleware('throttle:generations')
         ->name('generations.store');

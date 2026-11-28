@@ -27,7 +27,7 @@ class AuthTest extends TestCase
             'password_confirmation' => 'password',
         ]);
 
-        $response->assertRedirect('/generations');
+        $response->assertRedirect('/studio');
 
         $user = User::query()->where('email', 'new@example.com')->firstOrFail();
 
@@ -51,7 +51,7 @@ class AuthTest extends TestCase
         $this->post('/login', [
             'email' => 'demo@example.com',
             'password' => 'password',
-        ])->assertRedirect('/generations');
+        ])->assertRedirect('/studio');
 
         $this->assertAuthenticatedAs($user);
 

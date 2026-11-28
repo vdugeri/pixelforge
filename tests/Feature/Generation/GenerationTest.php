@@ -83,7 +83,7 @@ class GenerationTest extends TestCase
             'reference_image_urls' => ['https://example.com/style.png'],
         ]);
 
-        $response->assertRedirect('/generations');
+        $response->assertRedirect('/studio');
 
         $generation = Generation::query()->firstOrFail();
 
@@ -155,7 +155,7 @@ class GenerationTest extends TestCase
             'prompt' => 'A lighthouse [succeed]',
             'size' => '1024x1024',
             'quality' => 'low',
-        ])->assertRedirect('/generations');
+        ])->assertRedirect('/studio');
 
         $generation = Generation::query()->firstOrFail();
 
@@ -209,10 +209,10 @@ class GenerationTest extends TestCase
         ]);
 
         $this->actingAs($user)
-            ->get('/generations')
+            ->get('/studio')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Generations/Index')
+                ->component('Studio/Index')
                 ->where('generations.meta.total', 1)
                 ->where('generations.data.0.status', 'queued')
                 ->where('generations.data.0.prompt', 'My prompt'));
@@ -237,10 +237,10 @@ class GenerationTest extends TestCase
         ]);
 
         $this->actingAs($user)
-            ->get('/generations')
+            ->get('/studio')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Generations/Index')
+                ->component('Studio/Index')
                 ->where('generations.data', [])
                 ->where('hasActiveGenerations', false));
     }
@@ -325,7 +325,7 @@ class GenerationTest extends TestCase
     }
 
     #[Test]
-    public function submitting_from_the_studio_returns_to_the_studio(): void
+    public function submitting_returns_to_the_studio(): void
     {
         $this->fakePricing();
         Queue::fake();
@@ -336,13 +336,28 @@ class GenerationTest extends TestCase
             'prompt' => 'A lighthouse',
             'size' => '1024x1024',
             'quality' => 'low',
-            'studio' => true,
         ])->assertRedirect('/studio');
+    }
 
-        $this->actingAs($user)->post('/generations', [
-            'prompt' => 'A lighthouse',
-            'size' => '1024x1024',
-            'quality' => 'low',
-        ])->assertRedirect('/generations');
+    #[Test]
+    public function the_old_history_and_create_urls_redirect_to_the_studio(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get('/generations')->assertRedirect('/studio');
+        $this->actingAs($user)->get('/generations/create')->assertRedirect('/studio');
+    }
+
+    #[Test]
+    public function the_old_urls_still_require_a_login(): void
+    {
+        $this->get('/generations')->assertRedirect('/login');
+        $this->get('/generations/create')->assertRedirect('/login');
+    }
+
+    #[Test]
+    public function the_home_page_redirects_to_the_studio(): void
+    {
+        $this->get('/')->assertRedirect('/studio');
     }
 }
