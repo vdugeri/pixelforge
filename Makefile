@@ -1,4 +1,4 @@
-.PHONY: up down build bootstrap fresh test typecheck lint logs ps
+.PHONY: up down build bootstrap fresh test typecheck lint logs ps tunnel
 
 up:
 	docker compose up -d
@@ -34,3 +34,6 @@ logs:
 
 ps:
 	docker compose ps
+
+tunnel:
+	ngrok http 8000

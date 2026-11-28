@@ -190,7 +190,7 @@ Only **succeeded** generations are billed. Failed generations are never billed.
 - Signature = HMAC-SHA256 of `"<timestamp>.<raw body>"` keyed with that API key's `whsec_…`; compare in constant time and reject timestamps older than 300 seconds.
 - Any `2xx` within **10 seconds** counts as delivered; otherwise Pixelforge retries after 10s, 30s, 2m, 10m, 15m (max 6 attempts). Redirects are not followed. Persist + queue, respond fast.
 - Delivery is **at least once, in any order**: duplicates use the same event id; `generation.processing` may arrive after `generation.succeeded`; an event may arrive before our create response. Delivery is not guaranteed — polling is the fallback.
-- Webhook URLs must be public; loopback and private addresses are rejected. Local development needs a tunnel.
+- Webhook URLs must be public; loopback and private addresses are rejected. Local development needs a tunnel (host `ngrok http 8000` via `make tunnel`, or the optional `tunnel` profile).
 
 ### Images
 
@@ -954,7 +954,7 @@ Local development is fully containerized: the Laravel app, Vite dev server, queu
 | `queue` | `prompt-edit/app` | `php artisan queue:work --queue=webhooks,default --tries=5 --backoff=10` |
 | `scheduler` | `prompt-edit/app` | `php artisan schedule:work` (polling, watchdogs, usage sync) |
 | `postgres` | `postgres:18-alpine` | Port 5432, named volume, healthcheck |
-| `tunnel` (optional profile) | `cloudflare/cloudflared` | Quick tunnel for Pixelforge webhooks during local testing |
+| `tunnel` (optional profile) | `cloudflare/cloudflared` | Alternative to `ngrok http 8000` on the host for local Pixelforge webhooks |
 
 - `app`, `vite`, `queue` and `scheduler` share the repo bind mount. `node_modules` is a **named volume** so Linux binaries (esbuild) never collide with host-installed modules.
 - `WWWGROUP` is passed as a build arg and `WWWUSER`/`WWWGROUP` at runtime so files written into the bind mount keep host ownership.
@@ -1021,7 +1021,7 @@ If host PHP is available, `./vendor/bin/sail up`, `sail test` and friends are eq
 - Bind mounts are slower on macOS; use Docker Desktop's VirtioFS. Keep `vendor` as a bind mount and `node_modules` as a named volume.
 - Host PHP 8.5 is irrelevant to the running app; the container (and CI/Cloud) pin PHP 8.4.
 - If the Postgres volume predates the testing-DB init script, create it once: `docker compose exec postgres psql -U sail -d postgres -c 'CREATE DATABASE testing'`, or reset with `docker compose down -v`.
-- **Webhooks locally:** Pixelforge rejects loopback/private URLs. Start the optional `tunnel` profile, register the tunnel URL in the dashboard for the **local** API key, and copy that key's `whsec_…` into `.env`; otherwise rely on the polling fallback.
+- **Webhooks locally:** Pixelforge rejects loopback/private URLs. Run `make tunnel` (`ngrok http 8000`) or start the optional `tunnel` profile, register the public URL in the dashboard for the **local** API key, and copy that key's `whsec_…` into `.env`; otherwise rely on the polling fallback.
 - Logs are structured JSON on `stderr`: `docker compose logs -f app queue scheduler`. `LOG_LEVEL=debug` is local-only; never paste prompts, headers or payloads into log calls.
 - Use the provider test keywords (`[succeed]`, `[fail]`, `[blocked]`, `[overloaded]`, `[slow]`, `[duplicate]`) while developing; the local key has the same 60/min, 3-concurrent and 500/day limits.
 - Repeated `[overloaded]` submissions can legitimately open the `create` breaker; inspect/reset it with `docker compose exec app php artisan pixelforge:circuit status` and `...:reset`.
@@ -1158,7 +1158,7 @@ If Cloud access is unavailable: Railway/Fly.io with managed Postgres and a worke
 | macOS vs Linux Node binaries | Vite/build fails in container | Install npm deps in-container via named volume; run Node in the app container |
 | Host/container DB confusion | Tests or app hit the wrong database | `DB_HOST=pgsql` in `.env`; tests use the `testing` DB in the same container; document host overrides |
 | Port conflicts (80/5432/5173) | Stack won't start | `APP_PORT`, `FORWARD_DB_PORT`, `VITE_PORT` env overrides |
-| Local webhook public-URL requirement | Slower development | `tunnel` profile + local key's webhook secret, or polling-only local mode |
+| Local webhook public-URL requirement | Slower development | Host `ngrok` (`make tunnel`) or the `tunnel` profile + local key's webhook secret, or polling-only local mode |
 | PHP/Node version drift local vs Cloud | Deploy build failures | Pin Cloud build/runtime versions to match the container and CI (PHP 8.4, same Node major) |
 | Secret leakage | Provider account compromise | Env-only secrets, one key per environment, no client exposure, rotation procedure |
 | Customer content or secrets in logs | Security/compliance incident | No bodies/prompts/URLs/secrets in log calls; redaction processor as defense in depth; tests assert absence |

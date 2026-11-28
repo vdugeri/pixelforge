@@ -131,7 +131,7 @@ Services:
 | `queue` | `queue:work --queue=webhooks,default` |
 | `scheduler` | `schedule:work` (polling, watchdogs, usage sync, ops snapshot) |
 | `pgsql` | postgres:18-alpine on port 5432, DB `prompt_edit` |
-| `tunnel` | optional `cloudflared` profile for public webhooks |
+| `tunnel` | optional `cloudflared` profile for public webhooks (ngrok on the host is the default) |
 
 Seeded accounts (override with `SEED_*` env vars):
 
@@ -144,15 +144,27 @@ submission fails cleanly with “Image generation is not configured” and is no
 
 ### Webhooks locally
 
-Pixelforge rejects loopback/private webhook URLs. Either rely on the polling fallback, or
-start the tunnel profile and register the printed URL for your local API key:
+Pixelforge rejects loopback/private webhook URLs, so expose the app through a tunnel.
+With the ngrok CLI installed and authenticated (`ngrok config add-authtoken …`):
 
 ```bash
-docker compose --profile tunnel up -d tunnel
-docker compose logs tunnel
+make tunnel      # ngrok http 8000
 ```
 
-Then set that key's `whsec_…` as `PIXELFORGE_WEBHOOK_SECRET`.
+Register `https://<ngrok-host>/webhooks/pixelforge` for your local API key, then put
+that key's `whsec_…` signing secret in `PIXELFORGE_WEBHOOK_SECRET` and restart the
+worker so it picks up the change:
+
+```bash
+docker compose restart queue
+```
+
+The free tier only shows its browser interstitial to browsers, so Pixelforge's
+server-side deliveries are unaffected. The URL changes on every restart, so
+re-register it (or use a reserved domain); polling still works without webhooks.
+
+Alternative: `docker compose --profile tunnel up -d tunnel` runs a `cloudflared`
+tunnel; read the assigned URL from `docker compose logs tunnel`.
 
 ### Day-to-day commands
 
