@@ -150,6 +150,21 @@ final class EloquentReportRepository implements ReportRepository
         return ProviderEvent::query()->where('received_at', '>=', $since)->count();
     }
 
+    public function latestProviderGenerationAt(CarbonInterface $since, ?string $fingerprint): ?CarbonInterface
+    {
+        if ($fingerprint === null) {
+            return null;
+        }
+
+        $latest = Generation::query()
+            ->where('provider_key_fingerprint', $fingerprint)
+            ->where('created_at', '>=', $since)
+            ->whereNotNull('provider_generation_id')
+            ->max('created_at');
+
+        return $latest === null ? null : CarbonImmutable::parse($latest);
+    }
+
     public function webhookCoverage(CarbonInterface $since, ?string $fingerprint): array
     {
         if ($fingerprint === null) {

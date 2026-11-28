@@ -247,6 +247,12 @@ have arrived.
 5. Run “Refresh usage”. Generations from the old key appear under “other API keys” and are
 excluded from reconciliation.
 
+Changing the public host also invalidates the registered URL. The admin report and
+`pixelforge:doctor` print the URL the dashboard should use (`expected_webhook_url`); after
+any domain change, re-register it and send a test event. The doctor treats webhooks as
+stale once the newest accepted generation is more than ten minutes old with no event at or
+after it.
+
 ## Deployment
 
 A production image (`Dockerfile`) is included. The image runs nginx, php-fpm, the queue

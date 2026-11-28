@@ -150,7 +150,7 @@ function tokenDelta(key: TokenKey): string {
                 {{
                     report.integration.webhook_healthy
                         ? 'Webhook delivery looks healthy.'
-                        : 'No webhooks received for the current key in the last 24 hours.'
+                        : 'Webhooks have gone silent for the current key.'
                 }}
             </p>
             <p class="mt-1 text-xs">
@@ -162,11 +162,18 @@ function tokenDelta(key: TokenKey): string {
                 }} ·
                 last event: {{ formatDateTime(report.integration.last_event_received_at) }}.
             </p>
+            <p class="mt-1 text-xs">
+                Dashboard webhook URL should be
+                <code class="rounded bg-white/60 px-1 py-0.5">{{
+                    report.integration.expected_webhook_url ?? '—'
+                }}</code>.
+            </p>
             <p v-if="!report.integration.webhook_healthy" class="mt-1 text-xs">
-                Check that the Pixelforge dashboard key matches
-                PIXELFORGE_API_KEY, that its webhook URL points to
-                <code class="rounded bg-rose-100 px-1 py-0.5">/webhooks/pixelforge</code>
-                on this host, then send a test event.
+                The newest generation
+                ({{ formatDateTime(report.integration.latest_generation_at) }})
+                has no provider event at or after it. Check that the dashboard key
+                matches PIXELFORGE_API_KEY, that its webhook URL matches the URL
+                above, then send a test event.
             </p>
         </div>
 

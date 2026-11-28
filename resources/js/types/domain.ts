@@ -129,10 +129,13 @@ export interface ReportUserRow {
 export interface IntegrationHealth {
     key_fingerprint: string | null;
     webhook_secret_fingerprint: string | null;
+    expected_webhook_url: string | null;
     events_last_24h: number;
     last_event_received_at: string | null;
+    latest_generation_at: string | null;
     generations_last_24h: number;
     generations_with_events_last_24h: number;
+    webhook_stale: boolean;
     webhook_healthy: boolean;
     last_usage_sync_at: string | null;
     checked_at: string;

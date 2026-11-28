@@ -38,6 +38,8 @@ interface ReportRepository
 
     public function providerEventCountSince(CarbonInterface $since): int;
 
+    public function latestProviderGenerationAt(CarbonInterface $since, ?string $fingerprint): ?CarbonInterface;
+
     /**
      * @return array{generations: int, with_events: int}
      */

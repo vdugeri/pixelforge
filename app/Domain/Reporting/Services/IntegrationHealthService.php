@@ -9,12 +9,15 @@ use App\Domain\Reporting\Repositories\ProviderUsageRepository;
 use App\Domain\Reporting\Repositories\ReportRepository;
 
 /**
- * Detects the failure mode where the API key in use has no (or the wrong)
- * webhook URL configured: events never arrive, yet generations still settle via
- * polling, so the app looks healthy while webhooks are silently dead.
+ * Detects the failure modes that leave webhooks silently dead: the API key in
+ * use has no (or the wrong) webhook URL configured, or the public host changed
+ * after the URL was registered. Generations still settle via polling, so the
+ * app looks healthy while events never arrive.
  */
 final class IntegrationHealthService
 {
+    private const GRACE_MINUTES = 10;
+
     public function __construct(
         private readonly ReportRepository $reports,
         private readonly ProviderUsageRepository $usage,
@@ -29,20 +32,40 @@ final class IntegrationHealthService
         $fingerprint = KeyFingerprint::current();
         $coverage = $this->reports->webhookCoverage($since, $fingerprint);
         $events = $this->reports->providerEventCountSince($since);
+        $latestGeneration = $this->reports->latestProviderGenerationAt($since, $fingerprint);
+        $lastEvent = $this->reports->lastProviderEventAt();
 
-        // With no generations to observe, there is nothing to prove unhealthy.
-        $healthy = $coverage['generations'] === 0 || $coverage['with_events'] > 0;
+        // Stale means: a generation was accepted long enough ago that an event
+        // should have arrived, yet no event came at or after it. The grace
+        // period avoids alerting while a generation is still in flight.
+        $stale = $latestGeneration !== null
+            && $latestGeneration->lessThan(now()->subMinutes(self::GRACE_MINUTES))
+            && ($lastEvent === null || $lastEvent->lessThan($latestGeneration));
 
         return [
             'key_fingerprint' => $fingerprint,
             'webhook_secret_fingerprint' => KeyFingerprint::of(config('pixelforge.webhook_secret')),
+            'expected_webhook_url' => self::expectedWebhookUrl(),
             'events_last_24h' => $events,
-            'last_event_received_at' => $this->reports->lastProviderEventAt()?->toIso8601String(),
+            'last_event_received_at' => $lastEvent?->toIso8601String(),
+            'latest_generation_at' => $latestGeneration?->toIso8601String(),
             'generations_last_24h' => $coverage['generations'],
             'generations_with_events_last_24h' => $coverage['with_events'],
-            'webhook_healthy' => $healthy,
+            'webhook_stale' => $stale,
+            'webhook_healthy' => $coverage['generations'] === 0 || ! $stale,
             'last_usage_sync_at' => $this->usage->lastSyncedAt()?->toIso8601String(),
             'checked_at' => now()->toIso8601String(),
         ];
+    }
+
+    private static function expectedWebhookUrl(): ?string
+    {
+        $appUrl = config('app.url');
+
+        if (! is_string($appUrl) || trim($appUrl) === '') {
+            return null;
+        }
+
+        return rtrim($appUrl, '/').'/webhooks/pixelforge';
     }
 }
