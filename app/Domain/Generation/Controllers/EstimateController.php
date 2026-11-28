@@ -17,9 +17,9 @@ final class EstimateController
     public function __invoke(EstimateGenerationRequest $request): JsonResponse
     {
         try {
-            $estimate = $this->generations->estimate(
-                GenerationInput::fromArray($request->validated()),
-            );
+            $input = GenerationInput::fromArray($request->validated());
+            $estimate = $this->generations->estimate($input);
+            $options = $this->generations->estimateOptions($input);
         } catch (PricingUnavailableException) {
             return response()->json([
                 'message' => 'Pricing is temporarily unavailable. Try again shortly.',
@@ -28,6 +28,8 @@ final class EstimateController
 
         return response()->json([
             'data' => $estimate->toArray(),
+            'range' => $options[$input->quality] ?? null,
+            'quality_options' => $options,
             'markup_percent' => (int) config('pixelforge.markup_percent'),
             'disclaimer' => 'Estimated maximum. You are charged the actual amount after the generation completes.',
         ]);

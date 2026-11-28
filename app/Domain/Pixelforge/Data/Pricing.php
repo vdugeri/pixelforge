@@ -78,6 +78,12 @@ final readonly class Pricing
             ?? throw new InvalidArgumentException("No reasoning token range for {$quality}.");
     }
 
+    public function reasoningMin(string $quality): int
+    {
+        return $this->reasoningTokens[$quality]['min']
+            ?? throw new InvalidArgumentException("No reasoning token range for {$quality}.");
+    }
+
     /**
      * @return array<string, mixed>
      */

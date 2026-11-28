@@ -25,6 +25,7 @@ final class GenerationResource extends JsonResource
             'size' => $this->size,
             'quality' => $this->quality,
             'status' => $this->status->value,
+            'accepted_by_provider' => $this->provider_generation_id !== null,
             'reference_image_urls' => $this->reference_image_urls ?? [],
             'estimated_provider_cost_nano_usd' => $this->estimated_provider_cost_nano_usd,
             'estimated_user_cost_nano_usd' => $this->estimated_user_cost_nano_usd,
