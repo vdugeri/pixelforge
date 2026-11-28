@@ -15,6 +15,7 @@ use App\Domain\Generation\Jobs\SubmitGenerationJob;
 use App\Domain\Generation\Models\Generation;
 use App\Domain\Generation\Repositories\GenerationRepository;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pixelforge\Client\PixelforgeClient;
 use App\Domain\Pixelforge\Data\ProviderGeneration;
 use App\Domain\Pixelforge\Data\ProviderRates;
 use App\Domain\Pixelforge\Exceptions\PricingUnavailableException;
@@ -25,9 +26,24 @@ use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 final class GenerationService
 {
+    public const WATCHDOG_FAILURE_CODE = 'provider_timeout';
+
+    private const SETTLED = 'settled';
+
+    private const STILL_ACTIVE = 'still_active';
+
+    private const UNVERIFIED = 'unverified';
+
+    /**
+     * Bounds provider calls per scheduler tick so the sweep stays well inside
+     * the queue worker's job timeout and the shared request budget.
+     */
+    private const MAX_VERIFICATIONS_PER_RUN = 10;
+
     public function __construct(
         private readonly GenerationRepository $generations,
         private readonly PricingService $pricing,
@@ -35,6 +51,7 @@ final class GenerationService
         private readonly ApplyStatusTransition $transition,
         private readonly CostCalculator $calculator,
         private readonly BillingService $billing,
+        private readonly PixelforgeClient $client,
     ) {}
 
     public function estimate(GenerationInput $input): CostEstimate
@@ -139,13 +156,19 @@ final class GenerationService
             if ($generation->provider_generation_id === null) {
                 $generation->provider_generation_id = $provider->id;
             } elseif ($generation->provider_generation_id !== $provider->id) {
+                // Same reference, different provider generation: this result
+                // belongs to something else. Applying it could settle (and
+                // charge) this generation with another generation's usage.
                 Log::warning('generation.provider_id_conflict', [
                     'event' => 'generation.provider_id_conflict',
                     'generation_id' => $generation->getKey(),
                     'reference' => $generation->reference,
                     'provider_generation_id' => $generation->provider_generation_id,
                     'incoming_provider_generation_id' => $provider->id,
+                    'outcome' => 'ignored',
                 ]);
+
+                return $generation;
             }
 
             if ($generation->provider_rates === null && $provider->rates !== null) {
@@ -174,6 +197,20 @@ final class GenerationService
 
             $previousStatus = $generation->status;
             $next = ($this->transition)($generation->status, $incoming);
+
+            if ($next === null && $incoming === GenerationStatus::Succeeded && $this->failedByWatchdog($generation)) {
+                // We gave up on this generation but the provider finished it
+                // and bills us for it. Honour the result instead of eating the
+                // cost; the watchdog's own failure code is the only one reversed.
+                $next = GenerationStatus::Succeeded;
+
+                Log::warning('generation.recovered_after_timeout', [
+                    'event' => 'generation.recovered_after_timeout',
+                    'generation_id' => $generation->getKey(),
+                    'reference' => $generation->reference,
+                    'provider_generation_id' => $provider->id,
+                ]);
+            }
 
             if ($next === null) {
                 if ($incoming->isTerminal() && $generation->status->isTerminal() && $incoming !== $generation->status) {
@@ -262,14 +299,40 @@ final class GenerationService
         return $this->generations->incrementSubmitAttempts($generationId);
     }
 
+    /**
+     * Fails generations that have been active too long, after asking the
+     * provider one last time. Rows the provider already finished are settled
+     * instead; rows we cannot verify are left alone until the hard timeout, so
+     * a provider outage does not turn paid work into free failures.
+     */
     public function expireStale(CarbonInterface $before): int
     {
+        $hardBefore = now()->subMinutes((int) config('generation.hard_timeout_minutes', 60));
+        $verificationsLeft = self::MAX_VERIFICATIONS_PER_RUN;
         $expired = 0;
 
         foreach ($this->generations->activeOlderThan($before) as $generation) {
+            if ($generation->provider_generation_id !== null) {
+                $outcome = $verificationsLeft > 0
+                    ? $this->verifyWithProvider($generation)
+                    : self::UNVERIFIED;
+
+                if ($verificationsLeft > 0) {
+                    $verificationsLeft--;
+                }
+
+                if ($outcome === self::SETTLED) {
+                    continue;
+                }
+
+                if ($outcome === self::UNVERIFIED && $generation->created_at->greaterThan($hardBefore)) {
+                    continue;
+                }
+            }
+
             $this->markFailed(
                 $generation->getKey(),
-                'provider_timeout',
+                self::WATCHDOG_FAILURE_CODE,
                 'The provider did not finish this generation in time. You were not charged.',
             );
 
@@ -277,6 +340,34 @@ final class GenerationService
         }
 
         return $expired;
+    }
+
+    /**
+     * @return self::SETTLED|self::STILL_ACTIVE|self::UNVERIFIED
+     */
+    private function verifyWithProvider(Generation $generation): string
+    {
+        try {
+            $provider = $this->client->getGeneration((string) $generation->provider_generation_id);
+            $updated = $this->applyProviderResult($provider, $generation->reference);
+        } catch (Throwable $exception) {
+            Log::warning('generation.watchdog_unverified', [
+                'event' => 'generation.watchdog_unverified',
+                'generation_id' => $generation->getKey(),
+                'reference' => $generation->reference,
+                'exception_class' => $exception::class,
+            ]);
+
+            return self::UNVERIFIED;
+        }
+
+        return $updated->status->isTerminal() ? self::SETTLED : self::STILL_ACTIVE;
+    }
+
+    private function failedByWatchdog(Generation $generation): bool
+    {
+        return $generation->status === GenerationStatus::Failed
+            && $generation->failure_code === self::WATCHDOG_FAILURE_CODE;
     }
 
     private function resolveLocked(?string $reference, string $providerGenerationId): ?Generation

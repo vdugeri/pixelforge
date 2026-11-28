@@ -79,6 +79,10 @@ no CSRF) and signature-protected.
   if two different events race.
 - Status transitions are forward-only (`queued → processing → succeeded|failed`);
   terminal states never change and webhooks/polling share the same transition function.
+  The one exception: a generation the watchdog failed with `provider_timeout` is
+  recovered (and charged once) if the provider later reports it succeeded, because the
+  provider bills us for it. A result whose provider id differs from the one already
+  stored for that reference is ignored and logged.
 - Events that arrive before the create response are resolved by `metadata.reference`.
 - `ping` events are acknowledged and ignored.
 
@@ -92,7 +96,10 @@ no CSRF) and signature-protected.
 - Separate breakers per operation: 5 qualifying failures in 60s opens the breaker for
   30s (doubling to 5 minutes); a half-open probe is leased for 20s. `4xx` and `429`
   responses do not trip the breaker. While open, jobs release and generations stay
-  queued; the scheduler can fail work that exceeds the 15-minute watchdog.
+  queued. After 15 minutes the watchdog asks the provider one last time: finished work
+  is settled, still-running work is failed (`provider_timeout`, unbilled), and work it
+  cannot verify is left alone until the 60-minute hard timeout. Poll and submit jobs
+  are unique per generation, so outages do not accumulate duplicates.
 - Inspect/reset with:
 
 ```bash

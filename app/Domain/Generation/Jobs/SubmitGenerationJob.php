@@ -17,6 +17,7 @@ use App\Domain\Pixelforge\Exceptions\PixelforgeRequestException;
 use App\Support\Logging\LogContext;
 use DateTimeInterface;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -24,7 +25,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-final class SubmitGenerationJob implements ShouldQueue
+final class SubmitGenerationJob implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -35,6 +36,24 @@ final class SubmitGenerationJob implements ShouldQueue
     public function __construct(public readonly int $generationId)
     {
         $this->onQueue((string) config('pixelforge.queues.default', 'default'));
+    }
+
+    /**
+     * One live job per generation. The scheduler re-dispatches every minute;
+     * without this, a job that keeps release()-ing during an outage is joined
+     * by a new copy each tick, and they all fire at once on recovery.
+     */
+    public function uniqueId(): string
+    {
+        return (string) $this->generationId;
+    }
+
+    /**
+     * The lock outlives released retries, so cap it at the job's retry window.
+     */
+    public function uniqueFor(): int
+    {
+        return (int) config('generation.submit_retry_until_minutes', 45) * 60;
     }
 
     public function retryUntil(): DateTimeInterface

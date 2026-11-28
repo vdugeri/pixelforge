@@ -18,9 +18,19 @@ final class EloquentUserRepository implements UserRepository
         return User::query()->create($attributes);
     }
 
+    /**
+     * Serialises balance changes for a user.
+     *
+     * This must be FOR NO KEY UPDATE, not FOR UPDATE: inserting a generation or
+     * credit hold takes a FOR KEY SHARE lock on the user row through its
+     * foreign key, and FOR UPDATE conflicts with that. Two concurrent requests
+     * would each hold a key-share lock while waiting for the other's, which
+     * Postgres resolves by aborting one with a deadlock. We never change the
+     * user's key, so the weaker lock is sufficient.
+     */
     public function lockById(int $id): ?User
     {
-        return User::query()->whereKey($id)->lockForUpdate()->first();
+        return User::query()->whereKey($id)->lock('for no key update')->first();
     }
 
     public function save(User $user): void

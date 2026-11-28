@@ -15,6 +15,11 @@ return [
     'poll_after_seconds' => 45,
     'terminal_timeout_minutes' => 15,
 
+    // Past this age a generation is failed even if the provider cannot be
+    // reached to confirm its state (terminal_timeout_minutes only fails rows
+    // the provider confirms are still unfinished).
+    'hard_timeout_minutes' => 60,
+
     'rate_limits' => [
         'create_per_minute' => (int) env('GENERATION_CREATE_PER_MINUTE', 30),
         'estimate_per_minute' => (int) env('GENERATION_ESTIMATE_PER_MINUTE', 120),
