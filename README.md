@@ -224,22 +224,24 @@ hourly. Provider usage is billed on the UTC completion day, so local costs are g
 
 ## Deployment
 
-The app is ready for Laravel Cloud (or any host with PHP 8.4, Node, Postgres, a queue
-worker and the scheduler). It is **not deployed** in this repository because that needs
-a public host account plus Pixelforge production credentials.
+A production image (`Dockerfile`) and a Render Blueprint (`render.yaml`) are included. The
+image runs nginx, php-fpm, the queue worker and the scheduler in one container, so it fits
+hosts whose free plan has no background workers.
 
-Production checklist:
+1. In the Render Dashboard choose **New → Blueprint** and connect `vdugeri/pixelforge`.
+2. Render creates the `pixelforge` web service and `pixelforge-db` Postgres database. It
+   prompts only for `PIXELFORGE_API_KEY` and `PIXELFORGE_WEBHOOK_SECRET`; `APP_KEY` is
+   generated and `DB_URL` comes from the database.
+3. On boot the container runs `migrate --force --seed` (idempotent) before serving.
+4. Register `https://<service>.onrender.com/webhooks/pixelforge` for the production key.
+5. Run the smoke checklist in `PLAN.md` §17.
 
-1. Create a Laravel Cloud app from this repository, PHP 8.4, managed Postgres.
-2. Build: `composer install --no-dev --optimize-autoloader`, `npm ci && npm run build`.
-3. Run `php artisan migrate --force` on deploy.
-4. Worker: `php artisan queue:work --queue=webhooks,default`.
-5. Scheduler: `php artisan schedule:run` every minute.
-6. Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, DB credentials,
-   `LOG_CHANNEL=structured`, `APP_VERSION=<git sha>`, and the **production** Pixelforge
-   key/secret.
-7. Register `https://<domain>/webhooks/pixelforge` for the production key.
-8. Run the smoke checklist in `PLAN.md` §17.
+Free-tier caveats: the service spins down after 15 minutes without traffic and takes about
+a minute to wake, so the worker and scheduler only run while it is awake (a webhook or page
+visit wakes it and pending work resumes). The free Postgres database expires 30 days after
+creation; point `DB_URL` at a free Neon database for a longer-lived demo. Laravel Cloud,
+Railway or Fly.io can run the same image with a separate worker and scheduler when the plan
+allows it.
 
 ## Known limitations
 
