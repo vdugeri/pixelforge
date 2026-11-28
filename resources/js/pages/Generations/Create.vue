@@ -53,11 +53,11 @@ const canAddReference = computed(
         props.options.max_reference_images,
 );
 const characterCount = computed(() => form.prompt.length);
-const serverError = computed(
-    () =>
-        (form.errors as Record<string, string | undefined>).credits ??
-        (form.errors as Record<string, string | undefined>).reference_image_urls,
-);
+const serverError = computed(() => {
+    const errors = form.errors as Record<string, string | undefined>;
+
+    return errors.throttle ?? errors.credits ?? errors.reference_image_urls;
+});
 const estimatedUserCost = computed(
     () => estimate.value?.data.estimated_user_cost_nano_usd ?? null,
 );
